@@ -1,0 +1,41 @@
+{
+ "id": "tealorange",
+ "name": "Teal & Orange",
+ "category": "color",
+ "since": "5.8.0",
+ "description": "A cinematic color grade: shadows lean toward one color and highlights toward another, the classic blockbuster look. Amount sets how strong the grade is and Contrast adds punch.",
+ "params": [
+  {
+   "id": "amount",
+   "label": "Amount",
+   "type": "float",
+   "default": 0.8,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "contrast",
+   "label": "Contrast",
+   "type": "float",
+   "default": 1.1,
+   "min": 0.5,
+   "max": 2,
+   "step": 0.01
+  },
+  {
+   "id": "shadows",
+   "label": "Shadow Color",
+   "type": "color",
+   "default": "#0b6e8a"
+  },
+  {
+   "id": "highlights",
+   "label": "Highlight Color",
+   "type": "color",
+   "default": "#ff9a3c"
+  }
+ ],
+ "sksl": "uniform shader image;\nuniform float2 size;\nuniform float time;\nuniform float amount;\nuniform float contrast;\nlayout(color) uniform half4 shadows;\nlayout(color) uniform half4 highlights;\nfloat luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }\n\nhalf4 main(float2 xy) {\n    half4 c = image.eval(xy);\n    if (c.a <= 0.001) return half4(0);\n    float3 rgb = float3(c.rgb / c.a);\n    float l = luma(rgb);\n    float3 g = mix(float3(shadows.rgb), float3(highlights.rgb), smoothstep(0.0, 1.0, l));\n    float3 t = rgb + (g - 0.5) * amount * 0.7;\n    t = clamp((t - 0.5) * contrast + 0.5, 0.0, 1.0);\n    return half4(half3(t) * c.a, c.a);\n}\n"
+}

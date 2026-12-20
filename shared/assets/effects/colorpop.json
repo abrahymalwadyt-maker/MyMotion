@@ -1,0 +1,47 @@
+{
+ "id": "colorpop",
+ "name": "Color Pop",
+ "category": "color",
+ "since": "5.8.0",
+ "description": "Keeps one color range and fades everything else to gray. Hue picks the color to keep, Range how wide a span of similar colors stays, Softness how gently it fades and Outside how much color the rest keeps.",
+ "params": [
+  {
+   "id": "hue",
+   "label": "Hue",
+   "type": "angle",
+   "default": 45,
+   "min": 0,
+   "max": 360,
+   "step": 1
+  },
+  {
+   "id": "range",
+   "label": "Range",
+   "type": "float",
+   "default": 30,
+   "min": 1,
+   "max": 180,
+   "step": 1
+  },
+  {
+   "id": "softness",
+   "label": "Softness",
+   "type": "float",
+   "default": 25,
+   "min": 0,
+   "max": 90,
+   "step": 1
+  },
+  {
+   "id": "outside",
+   "label": "Outside Color",
+   "type": "float",
+   "default": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  }
+ ],
+ "sksl": "uniform shader image;\nuniform float2 size;\nuniform float time;\nuniform float hue;\nuniform float range;\nuniform float softness;\nuniform float outside;\nfloat luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }\n\nfloat hueOf(float3 c) {\n    float mx = max(c.r, max(c.g, c.b));\n    float mn = min(c.r, min(c.g, c.b));\n    float d = mx - mn;\n    if (d < 0.0001) return 0.0;\n    float h;\n    if (mx == c.r) h = mod((c.g - c.b) / d, 6.0);\n    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;\n    else h = (c.r - c.g) / d + 4.0;\n    return h * 60.0;\n}\nhalf4 main(float2 xy) {\n    half4 c = image.eval(xy);\n    if (c.a <= 0.001) return half4(0);\n    float3 rgb = float3(c.rgb / c.a);\n    float mx = max(rgb.r, max(rgb.g, rgb.b));\n    float mn = min(rgb.r, min(rgb.g, rgb.b));\n    float sat = (mx - mn) / max(mx, 0.0001);\n    float dh = abs(hueOf(rgb) - hue);\n    dh = min(dh, 360.0 - dh);\n    float keep = 1.0 - smoothstep(range, range + max(softness, 0.001), dh);\n    keep *= smoothstep(0.03, 0.2, sat);\n    float3 gray = float3(luma(rgb));\n    float3 t = mix(mix(gray, rgb, outside), rgb, keep);\n    return half4(half3(t) * c.a, c.a);\n}\n"
+}

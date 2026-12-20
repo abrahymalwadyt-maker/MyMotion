@@ -1,0 +1,58 @@
+{
+ "id": "sliceshift",
+ "name": "Slice Shift",
+ "category": "distort",
+ "since": "5.8.0",
+ "description": "Cuts the layer into horizontal strips and slides some of them sideways at random, a quick glitch or broken-signal look. Slices sets the number of strips, Amount how far they slide, Chance how many move and Rate how often they change.",
+ "params": [
+  {
+   "id": "slices",
+   "label": "Slices",
+   "type": "float",
+   "default": 18,
+   "min": 2,
+   "max": 80,
+   "step": 1
+  },
+  {
+   "id": "amount",
+   "label": "Amount",
+   "type": "float",
+   "default": 40,
+   "min": 0,
+   "max": 300,
+   "step": 1,
+   "pixels": true
+  },
+  {
+   "id": "chance",
+   "label": "Chance",
+   "type": "float",
+   "default": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "rate",
+   "label": "Rate",
+   "type": "float",
+   "default": 6,
+   "min": 0.5,
+   "max": 30,
+   "step": 0.1
+  },
+  {
+   "id": "edges",
+   "label": "Edges",
+   "type": "choice",
+   "default": 0,
+   "options": [
+    "Wrap",
+    "Clip"
+   ]
+  }
+ ],
+ "sksl": "uniform shader image;\nuniform float2 size;\nuniform float time;\nuniform float slices;\nuniform float amount;\nuniform float chance;\nuniform float rate;\nuniform float edges;\nfloat hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n\nhalf4 main(float2 xy) {\n    float row = floor(xy.y / max(size.y, 1.0) * slices);\n    float tick = floor(time * rate);\n    float on = step(1.0 - chance, hash(float2(row + 17.0, tick)));\n    float off = (hash(float2(row, tick)) - 0.5) * 2.0 * amount * on;\n    float x = xy.x + off;\n    if (edges < 0.5) x = mod(x, max(size.x, 1.0));\n    else if (x < 0.0 || x > size.x) return half4(0);\n    return image.eval(float2(x, xy.y));\n}\n"
+}

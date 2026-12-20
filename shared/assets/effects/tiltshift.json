@@ -1,0 +1,57 @@
+{
+ "id": "tiltshift",
+ "name": "Tilt Shift",
+ "category": "blur",
+ "since": "5.8.0",
+ "description": "Keeps a band of the picture sharp and blurs the rest, which makes real scenes look like tiny models. Focus moves the sharp band, Size sets its width, Falloff how quickly the blur grows and Blur its strength.",
+ "params": [
+  {
+   "id": "blur",
+   "label": "Blur",
+   "type": "float",
+   "default": 16,
+   "min": 0,
+   "max": 60,
+   "step": 0.1,
+   "pixels": true
+  },
+  {
+   "id": "bandSize",
+   "label": "Size",
+   "type": "float",
+   "default": 0.2,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "percent": true
+  },
+  {
+   "id": "falloff",
+   "label": "Falloff",
+   "type": "float",
+   "default": 0.4,
+   "min": 0.01,
+   "max": 1.5,
+   "step": 0.01
+  },
+  {
+   "id": "focus",
+   "label": "Focus",
+   "type": "float",
+   "default": 0,
+   "min": -1,
+   "max": 1,
+   "step": 0.01
+  },
+  {
+   "id": "angle",
+   "label": "Angle",
+   "type": "angle",
+   "default": 0,
+   "min": -180,
+   "max": 180,
+   "step": 1
+  }
+ ],
+ "sksl": "uniform shader image;\nuniform float2 size;\nuniform float time;\nuniform float blur;\nuniform float bandSize;\nuniform float falloff;\nuniform float focus;\nuniform float angle;\n\nhalf4 main(float2 xy) {\n    float a = radians(angle);\n    float2 dir = float2(-sin(a), cos(a));\n    float t = dot(xy - size * 0.5, dir) / max(0.5 * length(size), 1.0);\n    float d = abs(t - focus);\n    float amt = smoothstep(bandSize, bandSize + falloff, d) * blur;\n    if (amt < 0.4) return image.eval(xy);\n    half4 acc = half4(0.0);\n    for (int i = 0; i < 16; i++) {\n        float fi = float(i);\n        float ang = fi * 2.39996;\n        float rad = sqrt((fi + 0.5) / 16.0) * amt;\n        acc += image.eval(xy + rad * float2(cos(ang), sin(ang)));\n    }\n    return acc / 16.0;\n}\n"
+}

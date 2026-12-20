@@ -1,0 +1,86 @@
+name: phone-apk
+
+# Builds an installable (debug-signed) APK on GitHub's servers, so nothing is built on the phone.
+# Run it from the Actions tab: choose the APK type and the branch, then download the APK from the finished run.
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'APK type: compat32 = 32-bit phones (Android 8+), compat = 64-bit phones (Android 8-12), foss = 64-bit phones (Android 13+)'
+        type: choice
+        options:
+          - compat32
+          - compat
+          - foss
+        default: compat32
+      ref:
+        description: Branch to build
+        default: dev
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_NDK: /opt/android-sdk/ndk/30.0.16248370
+      VARIANT: ${{ inputs.variant }}
+    steps:
+      - name: Install packages
+        working-directory: /
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl unzip xz-utils bzip2 python3 build-essential clang lld ninja-build openjdk-21-jdk-headless
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+      - name: Install the Android SDK
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          echo '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  /tmp/cmdline-tools.zip' | sha256sum -c -
+          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+          mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.31.6" "ndk;30.0.16248370"
+      - name: Prepare the source as F-Droid does
+        run: |
+          rm -rf third_party/whisper.cpp/models third_party/whisper.cpp/examples third_party/whisper.cpp/bindings third_party/ncnn/examples third_party/ncnn/benchmark third_party/ncnn/python third_party/ncnn/images
+          echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
+      # The first run builds Skia from source (slow). Later runs reuse it from the cache.
+      - name: Restore the Skia build
+        uses: actions/cache@v4
+        with:
+          path: third_party/skia
+          key: skia-${{ inputs.variant }}-95ee33d7ec7791ab9c071675710a14fe6408ae4f
+      - name: Restore Gradle
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle
+          key: gradle-${{ inputs.variant }}-${{ hashFiles('**/*.gradle.kts', 'gradle/**') }}
+          restore-keys: gradle-${{ inputs.variant }}-
+      - name: Build Skia
+        run: |
+          case "$VARIANT" in
+            compat32) tools/build_skia.sh compat32 ;;
+            compat) tools/build_skia.sh compat ;;
+            foss) tools/build_skia.sh ;;
+          esac
+      - name: Build the debug APK
+        run: |
+          case "$VARIANT" in
+            compat32) task=:app:assembleCompat32Debug ;;
+            compat) task=:app:assembleCompatDebug ;;
+            foss) task=:app:assembleFossDebug ;;
+          esac
+          ./gradlew "$task" --no-daemon
+      - name: List the APKs
+        run: find android/build/outputs/apk -name '*.apk' -exec ls -la {} \;
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: absentmotion-${{ inputs.variant }}-debug-apk
+          path: android/build/outputs/apk/**/debug/*.apk
+          retention-days: 14
