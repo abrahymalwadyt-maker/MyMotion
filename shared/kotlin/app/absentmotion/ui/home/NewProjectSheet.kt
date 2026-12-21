@@ -308,6 +308,7 @@ fun NewProjectSheet(
     val form = remember(opening) { Form(settings.newProject, existingTitles, DefaultNames(context), initialElement) }
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
+    var aiOpen by remember { mutableStateOf(false) }
     val card = app.absentmotion.ui.editor.LocalTablet.current
     val create: () -> Unit = create@{
         if (creating) return@create
@@ -340,15 +341,16 @@ fun NewProjectSheet(
             ) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density * minOf(1f, maxWidth / SheetWidth), density.fontScale)) {
-                    SheetBody(form, settings, card, onClose, create)
+                    SheetBody(form, settings, card, onClose, create) { aiOpen = true }
                 }
             }
         }
     }
+    if (aiOpen) AiVideoSheet(store, onClose = { aiOpen = false }) { id -> aiOpen = false; onClose(); onOpen(id) }
 }
 
 @Composable
-private fun SheetBody(form: Form, settings: AppSettings, card: Boolean, onClose: () -> Unit, onCreate: () -> Unit) {
+private fun SheetBody(form: Form, settings: AppSettings, card: Boolean, onClose: () -> Unit, onCreate: () -> Unit, onAi: () -> Unit) {
     val wide = LocalAdaptiveSpace.current?.wide == true
     val pinned = card && HomeChrome.systemBar
     Column(
@@ -368,6 +370,10 @@ private fun SheetBody(form: Form, settings: AppSettings, card: Boolean, onClose:
         else ProjectFields(form, settings, card)
         Spacer(Modifier.height(12.dp))
         AccentPill(stringResource(if (form.element) R.string.newproject_create_asset else R.string.newproject_create_project), Modifier.padding(horizontal = 32.dp).fillMaxWidth(), onClick = onCreate)
+        if (!form.element) {
+            Spacer(Modifier.height(10.dp))
+            AccentPill(stringResource(R.string.ai_video_create), Modifier.padding(horizontal = 32.dp).fillMaxWidth(), primary = false, onClick = onAi)
+        }
         Spacer(Modifier.height(if (card) 32.dp else 28.dp))
         if (!card) {
             Box(

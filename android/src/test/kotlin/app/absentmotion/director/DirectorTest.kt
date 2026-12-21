@@ -1,0 +1,118 @@
+package app.absentmotion.director
+
+import com.sun.net.httpserver.HttpServer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.InetSocketAddress
+
+class DirectorTest {
+    private val catalog = DirectorCatalog(
+        shapes = listOf(".circle", ".star", ".roundrect", ".rect"),
+        motions = listOf("fade", "pop", "bounce", "blur"),
+        effects = listOf("vignette" to "color", "lightleak" to "color", "blur" to "blur"),
+    )
+
+    private val answer = """Sure! Here it is:
+```json
+{"title":"T","language":"en","scenes":[
+{"text":"Hello","narration":"Hello there","shape":".star","motionIn":"pop","motionOut":"fade","effect":"vignette","durationSec":3,"background":"#112233","accent":"#FF0000","textColor":"#FFFFFF"},
+{"text":"Bad ids","shape":".nope","motionIn":"explode","effect":"deleteall","durationSec":999,"background":"red"},
+{"text":"","narration":""}]}
+```"""
+
+    @Test fun rulesMakeScenesFromEnglish() {
+        val board = RuleDirector.plan("Meet AbsentMotion. It is a free video editor that works without internet. Add effects, shapes and animation in minutes. Export in high quality and share it anywhere you like!", catalog)
+        assertTrue(board.scenes.size in 2..6)
+        assertNull(board.language)
+        assertTrue(board.scenes.all { it.durationMs in 2500..12000 && it.text.split(" ").size <= 12 })
+        assertTrue(board.scenes.all { (it.shape == null || it.shape in catalog.shapes) && (it.motionIn == null || it.motionIn in catalog.motions) && (it.effect == null || it.effect in catalog.effectIds) })
+    }
+
+    @Test fun rulesDetectArabic() {
+        val board = RuleDirector.plan("مرحباً بكم في تطبيقنا الجديد. يمكنك إنشاء فيديو جذاب بسهولة. أضف المؤثرات والأشكال والرسوم المتحركة.", catalog)
+        assertEquals("ar", board.language)
+        assertTrue(board.scenes.isNotEmpty())
+    }
+
+    @Test fun rulesAreDeterministicAndBounded() {
+        val text = "Hello world. This is a test of the director."
+        assertEquals(RuleDirector.plan(text, catalog), RuleDirector.plan(text, catalog))
+        assertTrue(RuleDirector.plan((1..80).joinToString(" ") { "This is sentence number $it of a very long script." }, catalog).scenes.size <= 20)
+        assertTrue(runCatching { RuleDirector.plan("   ", catalog) }.isFailure)
+    }
+
+    @Test fun rulesWorkWithAnEmptyCatalog() {
+        val bare = DirectorCatalog(emptyList(), emptyList(), emptyList())
+        assertTrue(RuleDirector.plan("One idea. Another idea here for you.", bare).scenes.all { it.shape == null && it.effect == null })
+    }
+
+    @Test fun jsonKeepsOnlyWhatTheAppCanDo() {
+        val board = StoryboardJson.parse(answer, catalog)
+        assertEquals("T", board.title)
+        assertEquals(2, board.scenes.size)
+        assertEquals(".star", board.scenes[0].shape)
+        assertEquals("pop", board.scenes[0].motionIn)
+        assertEquals("vignette", board.scenes[0].effect)
+        assertEquals(3000, board.scenes[0].durationMs)
+        assertEquals(0xFF112233.toInt(), board.scenes[0].background)
+        assertNull(board.scenes[1].shape)
+        assertNull(board.scenes[1].motionIn)
+        assertNull(board.scenes[1].effect)
+        assertEquals(StoryboardJson.MAX_MS, board.scenes[1].durationMs)
+    }
+
+    @Test fun jsonRefusesGarbage() {
+        assertTrue(runCatching { StoryboardJson.parse("no json here", catalog) }.isFailure)
+        assertTrue(runCatching { StoryboardJson.parse("{\"scenes\":[]}", catalog) }.isFailure)
+    }
+
+    @Test fun addressRules() {
+        assertEquals("https://api.example.com/v1/chat/completions", ExternalDirector.resolve("api.example.com").toString())
+        assertEquals("https://api.example.com/v1/chat/completions", ExternalDirector.resolve("https://api.example.com/v1/").toString())
+        assertEquals("http://192.168.1.20:11434/v1/chat/completions", ExternalDirector.resolve("http://192.168.1.20:11434").toString())
+        assertEquals("localhost", ExternalDirector.resolve("http://localhost:11434/v1").host)
+        assertTrue(runCatching { ExternalDirector.resolve("http://api.example.com/v1") }.exceptionOrNull() is CleartextAddressException)
+        assertTrue(runCatching { ExternalDirector.resolve("ftp://x.com") }.isFailure)
+        assertTrue(runCatching { ExternalDirector.resolve(" ") }.isFailure)
+        assertTrue(ExternalDirector.isLocalHost("172.16.0.1"))
+        assertFalse(ExternalDirector.isLocalHost("172.32.0.1"))
+        assertFalse(ExternalDirector.isLocalHost("8.8.8.8"))
+    }
+
+    @Test fun requestNeverContainsTheKeyAndListsRealIds() {
+        val body = ExternalDirector.body("make a video", ExternalConfig("http://127.0.0.1:0", "sk-SECRET", "m1"), catalog)
+        assertFalse("sk-SECRET" in body)
+        assertTrue(".star" in body && "lightleak" in body && "bounce" in body)
+    }
+
+    @Test fun roundTripWithALocalServer() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var auth: String? = null
+        var sent = ""
+        server.createContext("/v1/chat/completions") { ex ->
+            auth = ex.requestHeaders.getFirst("Authorization")
+            sent = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+            val reply = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", answer)))).toString().toByteArray()
+            ex.sendResponseHeaders(200, reply.size.toLong()); ex.responseBody.use { it.write(reply) }
+        }
+        server.createContext("/v1/fail") { ex -> val m = "quota".toByteArray(); ex.sendResponseHeaders(429, m.size.toLong()); ex.responseBody.use { it.write(m) } }
+        server.start()
+        try {
+            val port = server.address.port
+            val board = ExternalDirector.plan("an idea", ExternalConfig("http://127.0.0.1:$port", "sk-SECRET", "m1"), catalog)
+            assertEquals(2, board.scenes.size)
+            assertEquals("Bearer sk-SECRET", auth)
+            assertTrue("an idea" in sent && "\"m1\"" in sent)
+            val error = runCatching { ExternalDirector.plan("x", ExternalConfig("http://127.0.0.1:$port/v1/fail", "sk-SECRET", "m"), catalog) }.exceptionOrNull()
+            assertNotNull(error)
+            assertTrue("429" in error!!.message.orEmpty())
+            assertFalse("sk-SECRET" in error.message.orEmpty())
+        } finally { server.stop(0) }
+    }
+}

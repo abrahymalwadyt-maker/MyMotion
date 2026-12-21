@@ -3606,4 +3606,25 @@
     <string name="style_move_transform">Move &amp; Transform</string>
     <string name="style_options">Paste Style Options</string>
     <string name="style_locked">Target layers are locked</string>
+    <string name="ai_video_create">Create with AI</string>
+    <string name="ai_video_title">AI video</string>
+    <string name="ai_video_idea_hint">Write your idea or the full script…</string>
+    <string name="ai_video_mode_builtin">Built-in director</string>
+    <string name="ai_video_mode_builtin_note">Works without internet on any phone.</string>
+    <string name="ai_video_mode_device">AI on this phone</string>
+    <string name="ai_video_mode_device_note">AI on this phone needs a powerful phone and a one-time model download. It is not available in this version yet.</string>
+    <string name="ai_video_mode_external">AI link</string>
+    <string name="ai_video_mode_external_note">Your idea is sent to the address you enter. This needs a connection to that service.</string>
+    <string name="ai_video_endpoint">Address of the AI service</string>
+    <string name="ai_video_model">Model name</string>
+    <string name="ai_video_key">API key (optional)</string>
+    <string name="ai_video_voice">Voice-over</string>
+    <string name="ai_video_voice_none">No offline voice was found on this phone. The video will be made without voice-over.</string>
+    <string name="ai_video_landscape">Wide 16:9</string>
+    <string name="ai_video_portrait">Tall 9:16</string>
+    <string name="ai_video_make">Create video</string>
+    <string name="ai_video_working">Planning the scenes…</string>
+    <string name="ai_video_voicing">Recording voice-over %1$d of %2$d…</string>
+    <string name="ai_video_building">Building the project…</string>
+    <string name="ai_video_failed">Could not create the video.</string>
 </resources>

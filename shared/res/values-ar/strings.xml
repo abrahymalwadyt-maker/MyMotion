@@ -3750,4 +3750,25 @@
     <string name="style_move_transform">نقل وتحويل</string>
     <string name="style_options">خيارات لصق النمط</string>
     <string name="style_locked">الطبقات المستهدفة مقفلة</string>
+    <string name="ai_video_create">إنشاء بالذكاء الاصطناعي</string>
+    <string name="ai_video_title">فيديو بالذكاء الاصطناعي</string>
+    <string name="ai_video_idea_hint">اكتب فكرتك أو النص كاملاً…</string>
+    <string name="ai_video_mode_builtin">المخرج المدمج</string>
+    <string name="ai_video_mode_builtin_note">يعمل بدون إنترنت على أي هاتف.</string>
+    <string name="ai_video_mode_device">ذكاء اصطناعي على هذا الهاتف</string>
+    <string name="ai_video_mode_device_note">يحتاج هاتفاً قوياً وتحميل نموذج مرة واحدة. غير متاح في هذا الإصدار بعد.</string>
+    <string name="ai_video_mode_external">رابط ذكاء اصطناعي</string>
+    <string name="ai_video_mode_external_note">تُرسل فكرتك إلى العنوان الذي تدخله، ويلزم اتصال بتلك الخدمة.</string>
+    <string name="ai_video_endpoint">عنوان خدمة الذكاء الاصطناعي</string>
+    <string name="ai_video_model">اسم النموذج</string>
+    <string name="ai_video_key">مفتاح API (اختياري)</string>
+    <string name="ai_video_voice">تعليق صوتي</string>
+    <string name="ai_video_voice_none">لم يُعثر على صوت يعمل بدون إنترنت في هذا الهاتف. سيُنشأ الفيديو بدون تعليق صوتي.</string>
+    <string name="ai_video_landscape">عريض 16:9</string>
+    <string name="ai_video_portrait">طولي 9:16</string>
+    <string name="ai_video_make">إنشاء الفيديو</string>
+    <string name="ai_video_working">جارٍ تخطيط المشاهد…</string>
+    <string name="ai_video_voicing">جارٍ تسجيل التعليق الصوتي %1$d من %2$d…</string>
+    <string name="ai_video_building">جارٍ بناء المشروع…</string>
+    <string name="ai_video_failed">تعذّر إنشاء الفيديو.</string>
 </resources>
