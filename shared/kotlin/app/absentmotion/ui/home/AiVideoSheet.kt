@@ -110,7 +110,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var model by remember { mutableStateOf(prefs.getString("model", "") ?: "") }
     var key by remember { mutableStateOf(prefs.getString("key", "") ?: "") }
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
-    var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
+    var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", true)) }
     var message by remember { mutableStateOf("") }
     var job by remember { mutableStateOf<Job?>(null) }
 
