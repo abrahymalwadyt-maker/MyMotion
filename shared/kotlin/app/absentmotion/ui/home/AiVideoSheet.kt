@@ -144,6 +144,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 throw e
             } catch (e: Exception) {
                 message = failureText(context.getString(R.string.ai_video_failed), e)
+            } catch (e: LinkageError) {
+                message = context.getString(R.string.ai_video_failed) + " " + e.message.orEmpty().take(160)
             } finally {
                 job = null
             }

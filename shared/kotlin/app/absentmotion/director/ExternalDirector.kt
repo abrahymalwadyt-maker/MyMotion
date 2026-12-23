@@ -68,6 +68,18 @@ ${catalog.abilities()}""".trim()
         return text
     }
 
+    /** Reads at most [limit] bytes. (InputStream.readNBytes does not exist on Android 10 and older.) */
+    private fun java.io.InputStream.readLimited(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (out.size() < limit) {
+            val count = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (count < 0) break
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray()
+    }
+
     /** Blocking: call it off the main thread. */
     fun plan(idea: String, config: ExternalConfig, catalog: DirectorCatalog): Storyboard {
         require(idea.isNotBlank()) { "Write the idea or the script first." }
@@ -83,7 +95,7 @@ ${catalog.abilities()}""".trim()
             connection.outputStream.use { it.write(body(idea, config, catalog).toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.use { it.readNBytes(MAX_BYTES).toString(Charsets.UTF_8) }.orEmpty()
+            val text = stream?.use { it.readLimited(MAX_BYTES).toString(Charsets.UTF_8) }.orEmpty()
             if (code !in 200..299) throw IOException("The AI service answered $code. ${text.take(200)}".trim())
             return StoryboardJson.parse(content(text), catalog)
         } finally {
