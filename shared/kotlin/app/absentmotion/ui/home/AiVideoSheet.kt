@@ -83,8 +83,16 @@ private fun directorCatalog(effects: EffectCatalog) = DirectorCatalog(
 )
 
 private fun pickVoice(all: List<SpeechVoice>, arabic: Boolean): SpeechVoice? {
-    val wanted = if (arabic) Locale.forLanguageTag("ar").displayLanguage else Locale.getDefault().displayLanguage
-    return all.firstOrNull { it.language.startsWith(wanted) } ?: all.firstOrNull()
+    if (all.isEmpty()) return null
+    if (arabic) {
+        // SpeechVoice.language is a display name, so accept common Android locale labels.
+        return all.firstOrNull {
+            val language = it.language.lowercase(Locale.ROOT)
+            language.startsWith("arabic") || language.startsWith("العربية")
+        }
+    }
+    val wanted = Locale.getDefault().displayLanguage.lowercase(Locale.ROOT)
+    return all.firstOrNull { it.language.lowercase(Locale.ROOT).startsWith(wanted) } ?: all.firstOrNull()
 }
 
 @Composable
@@ -102,7 +110,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var model by remember { mutableStateOf(prefs.getString("model", "") ?: "") }
     var key by remember { mutableStateOf(prefs.getString("key", "") ?: "") }
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
-    var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
+    var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", true)) }
     var message by remember { mutableStateOf("") }
     var job by remember { mutableStateOf<Job?>(null) }
 
@@ -124,11 +132,24 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                     if (mode == MODE_EXTERNAL) ExternalDirector.plan(text, ExternalConfig(endpoint, key, model), catalog)
                     else RuleDirector.plan(text, catalog)
                 }
-                val chosen = if (voiceOn) pickVoice(voices.orEmpty(), board.language == "ar") else null
+                // Load voices again here: the user may press Create before the initial
+                // asynchronous voice scan has finished. Never silently export a muted video.
+                val availableVoices = if (voiceOn) speech.voices() else emptyList()
+                val chosen = if (voiceOn) pickVoice(availableVoices, board.language?.startsWith("ar", ignoreCase = true) == true) else null
+                if (voiceOn && chosen == null) {
+                    throw IllegalStateException(
+                        if (board.language?.startsWith("ar", ignoreCase = true) == true)
+                            "No offline Arabic voice is installed. Install an Arabic text-to-speech voice in Android Settings, or turn off voice-over."
+                        else
+                            "No offline text-to-speech voice is available. Install a voice in Android Settings, or turn off voice-over."
+                    )
+                }
                 val audio = ArrayList<MediaDeclaration?>()
                 if (chosen != null) board.scenes.forEachIndexed { i, scene ->
                     message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
-                    audio += runCatching { audioDeclaration(context, speech.toFile(scene.narration.take(1500), chosen, 1f, 1f)) }.getOrNull()
+                    val spoken = scene.narration.ifBlank { scene.text }.take(1500)
+                    val media = audioDeclaration(context, speech.toFile(spoken, chosen, 0.96f, 1f))
+                    audio += media
                 }
                 message = context.getString(R.string.ai_video_building)
                 val options = if (portrait) SceneBuilder.Options(1080, 1920, 30) else SceneBuilder.Options(1920, 1080, 30)
