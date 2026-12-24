@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 170
     container: debian:trixie
+    permissions:
+      contents: write
     env:
       DEBIAN_FRONTEND: noninteractive
       ANDROID_HOME: /opt/android-sdk
@@ -79,6 +81,20 @@ jobs:
           ./gradlew "$task" --no-daemon
       - name: List the APKs
         run: find android/build/outputs/apk -name '*.apk' -exec ls -la {} \;
+      # A plain .apk on the Releases page: tap it on the phone, no zip to unpack.
+      - name: Publish the APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          apk=$(find android/build/outputs/apk -name '*.apk' | head -n 1)
+          name="AbsentMotion-${VARIANT}-debug.apk"
+          tag="apk-${VARIANT}-${GITHUB_RUN_NUMBER}"
+          cp "$apk" "/tmp/$name"
+          body=$(python3 -c 'import json,os,sys; print(json.dumps({"tag_name": sys.argv[1], "target_commitish": os.environ["GITHUB_SHA"], "name": "APK " + os.environ["VARIANT"] + " #" + os.environ["GITHUB_RUN_NUMBER"], "prerelease": True, "body": "Debug build for testing. Tap the .apk below to download it."}))' "$tag")
+          id=$(curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases" -d "$body" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+          curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/vnd.android.package-archive" --data-binary @"/tmp/$name" "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$name" > /dev/null
+          echo "Release: https://github.com/$REPO/releases/tag/$tag"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: absentmotion-${{ inputs.variant }}-debug-apk
