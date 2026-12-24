@@ -30,8 +30,8 @@ object ExternalDirector {
         val path = uri.path.orEmpty().trimEnd('/')
         val full = when {
             path.isEmpty() -> "/v1/chat/completions"
-            path.endsWith("/v1") -> "$path/chat/completions"
-            else -> path
+            path.endsWith("/completions") -> path
+            else -> "$path/chat/completions"
         }
         return URI(scheme, null, host, uri.port, full, uri.query, null).toURL()
     }
@@ -96,7 +96,15 @@ ${catalog.abilities()}""".trim()
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.use { it.readLimited(MAX_BYTES).toString(Charsets.UTF_8) }.orEmpty()
-            if (code !in 200..299) throw IOException("The AI service answered $code. ${text.take(200)}".trim())
+            if (code !in 200..299) {
+                val hint = when (code) {
+                    401, 403 -> " Check the API key."
+                    404 -> " Check the address and the model name."
+                    429 -> " Too many requests, or the quota is used up."
+                    else -> ""
+                }
+                throw IOException("The AI service answered $code.$hint ${text.take(200)}".trim())
+            }
             return StoryboardJson.parse(content(text), catalog)
         } finally {
             connection.disconnect()

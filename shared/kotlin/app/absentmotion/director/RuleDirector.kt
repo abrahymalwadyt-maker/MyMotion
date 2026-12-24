@@ -9,7 +9,7 @@ object RuleDirector {
     private const val MAX_SCENES = 20
     private const val MIN_WORDS = 8
     private const val MAX_WORDS = 16
-    private const val SHOWN_WORDS = 12
+    private const val SHOWN_WORDS = 8
     private val shapePool = listOf(".circle", ".star", ".roundrect", ".triangle", ".multifoil", ".poly", ".arrow")
     private val motionPool = listOf("pop", "bounce", "blur", "swing", "focus", "wave", "twirl")
     private val effectPool = listOf("vignette", "lightleak", "tealorange", "bleachbypass")
@@ -28,7 +28,7 @@ object RuleDirector {
         val scenes = groups.mapIndexed { i, narration ->
             val words = narration.split(Regex("\\s+"))
             StoryScene(
-                text = words.take(SHOWN_WORDS).joinToString(" "),
+                text = headline(narration),
                 narration = narration,
                 shape = shapes.takeIf { it.isNotEmpty() }?.let { it[(i + Math.floorMod(seed, it.size)) % it.size] },
                 motionIn = motions.takeIf { it.isNotEmpty() }?.let { it[(i + Math.floorMod(seed, it.size)) % it.size] } ?: fade,
@@ -42,6 +42,14 @@ object RuleDirector {
         }
         val title = clean.lineSequence().first().trim().take(40).ifEmpty { "Video" }
         return Storyboard(title, if (isArabic(clean)) "ar" else null, scenes)
+    }
+
+    /** A short line for the screen: the first clause that is neither too short nor too long, else the first words. */
+    private fun headline(narration: String): String {
+        val clause = narration.split(Regex("[,;:\u060C\u061B\u2013\u2014]")).map { it.trim() }
+            .firstOrNull { it.split(Regex("\\s+")).size in 3..SHOWN_WORDS }
+        val words = (clause ?: narration).split(Regex("\\s+")).take(SHOWN_WORDS)
+        return words.joinToString(" ").trimEnd('.', ',', ';', ':', '\u060C', '\u061B', '!', '?', '\u061F').ifEmpty { narration.take(40) }
     }
 
     private fun group(pieces: List<String>): List<String> {

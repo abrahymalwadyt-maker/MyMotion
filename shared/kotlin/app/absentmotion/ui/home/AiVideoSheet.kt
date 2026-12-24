@@ -1,5 +1,7 @@
 package app.absentmotion.ui.home
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -57,6 +59,7 @@ import app.absentmotion.i18n.failureText
 import app.absentmotion.library.ProjectStore
 import app.absentmotion.model.Animations
 import app.absentmotion.model.MediaDeclaration
+import app.absentmotion.model.XmlNode
 import app.absentmotion.model.ShapeCatalog
 import app.absentmotion.platform.LocalContext
 import app.absentmotion.platform.Speech
@@ -82,9 +85,44 @@ private fun directorCatalog(effects: EffectCatalog) = DirectorCatalog(
     effects = effects.definitions.map { it.id to (it.category ?: "") },
 )
 
+/** A voice that really speaks the script's language. Arabic text is never read by a voice of another language. */
 private fun pickVoice(all: List<SpeechVoice>, arabic: Boolean): SpeechVoice? {
-    val wanted = if (arabic) Locale.forLanguageTag("ar").displayLanguage else Locale.getDefault().displayLanguage
-    return all.firstOrNull { it.language.startsWith(wanted) } ?: all.firstOrNull()
+    if (arabic) {
+        val ar = Locale.forLanguageTag("ar").displayLanguage
+        return all.firstOrNull { it.language.startsWith(ar) }
+    }
+    val mine = Locale.getDefault().displayLanguage
+    return all.firstOrNull { it.language.startsWith(mine) } ?: all.firstOrNull()
+}
+
+/** Records one scene. If the file's length cannot be read by the decoder, it is worked out from the WAV header. */
+private suspend fun recordScene(context: Context, speech: Speech, text: String, voice: SpeechVoice): MediaDeclaration {
+    val uri = speech.toFile(text, voice, 1f, 1f)
+    audioDeclaration(context, uri)?.takeIf { it.duration > 0 }?.let { return it }
+    val micros = withContext(Dispatchers.IO) { wavMicros(context, uri) }
+    check(micros > 0) { "The recorded voice file is empty." }
+    val name = uri.lastPathSegment ?: "voice.wav"
+    return MediaDeclaration(XmlNode("media", linkedMapOf(
+        "uri" to uri.toString(), "filename" to name, "title" to name, "type" to "audio/wav",
+        "duration" to "$micros", "size" to "-1", "infoUpdated" to "${System.currentTimeMillis()}",
+    )))
+}
+
+private fun wavMicros(context: Context, uri: Uri): Long {
+    val total = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: return 0L
+    val header = ByteArray(44)
+    var read = 0
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        while (read < header.size) {
+            val n = stream.read(header, read, header.size - read)
+            if (n < 0) break
+            read += n
+        }
+    }
+    if (read < header.size || total <= header.size) return 0L
+    val byteRate = (header[28].toInt() and 0xFF) or ((header[29].toInt() and 0xFF) shl 8) or ((header[30].toInt() and 0xFF) shl 16) or ((header[31].toInt() and 0xFF) shl 24)
+    if (byteRate <= 0) return 0L
+    return (total - header.size) * 1_000_000L / byteRate
 }
 
 @Composable
@@ -124,11 +162,30 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                     if (mode == MODE_EXTERNAL) ExternalDirector.plan(text, ExternalConfig(endpoint, key, model), catalog)
                     else RuleDirector.plan(text, catalog)
                 }
-                val chosen = if (voiceOn) pickVoice(voices.orEmpty(), board.language == "ar") else null
                 val audio = ArrayList<MediaDeclaration?>()
-                if (chosen != null) board.scenes.forEachIndexed { i, scene ->
-                    message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
-                    audio += runCatching { audioDeclaration(context, speech.toFile(scene.narration.take(1500), chosen, 1f, 1f)) }.getOrNull()
+                if (voiceOn) {
+                    val available = voices ?: runCatching { speech.voices() }.getOrDefault(emptyList())
+                    val chosen = pickVoice(available, board.language == "ar")
+                    if (chosen == null) {
+                        message = context.getString(if (available.isEmpty()) R.string.ai_video_voice_none else R.string.ai_video_voice_no_arabic)
+                        return@launch
+                    }
+                    var reason: String? = null
+                    board.scenes.forEachIndexed { i, scene ->
+                        message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
+                        audio += try {
+                            recordScene(context, speech, scene.narration.take(1500), chosen)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (reason == null) reason = e.message ?: e.javaClass.simpleName
+                            null
+                        }
+                    }
+                    if (audio.none { it != null }) {
+                        message = context.getString(R.string.ai_video_voice_failed, reason.orEmpty())
+                        return@launch
+                    }
                 }
                 message = context.getString(R.string.ai_video_building)
                 val options = if (portrait) SceneBuilder.Options(1080, 1920, 30) else SceneBuilder.Options(1920, 1080, 30)

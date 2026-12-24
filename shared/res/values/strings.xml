@@ -3627,4 +3627,6 @@
     <string name="ai_video_voicing">Recording voice-over %1$d of %2$d…</string>
     <string name="ai_video_building">Building the project…</string>
     <string name="ai_video_failed">Could not create the video.</string>
+    <string name="ai_video_voice_no_arabic">No Arabic voice is installed on this phone, so the voice-over cannot be made. Install an Arabic voice in the phone\'s text-to-speech settings, or turn the voice-over off.</string>
+    <string name="ai_video_voice_failed">The voice-over could not be recorded. %1$s</string>
 </resources>

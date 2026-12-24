@@ -30,7 +30,7 @@ class DirectorTest {
         val board = RuleDirector.plan("Meet AbsentMotion. It is a free video editor that works without internet. Add effects, shapes and animation in minutes. Export in high quality and share it anywhere you like!", catalog)
         assertTrue(board.scenes.size in 2..6)
         assertNull(board.language)
-        assertTrue(board.scenes.all { it.durationMs in 2500..12000 && it.text.split(" ").size <= 12 })
+        assertTrue(board.scenes.all { it.durationMs in 2500..12000 && it.text.split(" ").size <= 8 })
         assertTrue(board.scenes.all { (it.shape == null || it.shape in catalog.shapes) && (it.motionIn == null || it.motionIn in catalog.motions) && (it.effect == null || it.effect in catalog.effectIds) })
     }
 
@@ -74,6 +74,7 @@ class DirectorTest {
 
     @Test fun addressRules() {
         assertEquals("https://api.example.com/v1/chat/completions", ExternalDirector.resolve("api.example.com").toString())
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", ExternalDirector.resolve("https://generativelanguage.googleapis.com/v1beta/openai/").toString())
         assertEquals("https://api.example.com/v1/chat/completions", ExternalDirector.resolve("https://api.example.com/v1/").toString())
         assertEquals("http://192.168.1.20:11434/v1/chat/completions", ExternalDirector.resolve("http://192.168.1.20:11434").toString())
         assertEquals("localhost", ExternalDirector.resolve("http://localhost:11434/v1").host)

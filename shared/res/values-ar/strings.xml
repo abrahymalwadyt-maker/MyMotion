@@ -3771,4 +3771,6 @@
     <string name="ai_video_voicing">جارٍ تسجيل التعليق الصوتي %1$d من %2$d…</string>
     <string name="ai_video_building">جارٍ بناء المشروع…</string>
     <string name="ai_video_failed">تعذّر إنشاء الفيديو.</string>
+    <string name="ai_video_voice_no_arabic">لا يوجد صوت عربي مثبّت على هذا الهاتف، فلا يمكن إنشاء التعليق الصوتي. ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام في الهاتف، أو أوقف التعليق الصوتي.</string>
+    <string name="ai_video_voice_failed">تعذّر تسجيل التعليق الصوتي. %1$s</string>
 </resources>
