@@ -73,10 +73,62 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
 
 private const val MODE_BUILTIN = "builtin"
 private const val MODE_DEVICE = "device"
 private const val MODE_EXTERNAL = "external"
+
+/** Encrypts a user's provider key with a non-exportable key held by Android Keystore. */
+private object AiVideoSecret {
+    private const val ALIAS = "mymotion.ai.video.provider"
+    private const val STORE = "AndroidKeyStore"
+
+    fun read(context: Context, prefs: android.content.SharedPreferences): String {
+        val encrypted = prefs.getString("keyEncrypted", null)
+        if (!encrypted.isNullOrBlank()) return runCatching { decrypt(encrypted) }.getOrDefault("")
+        val legacy = prefs.getString("key", "").orEmpty()
+        if (legacy.isNotBlank() && write(prefs, legacy)) return legacy
+        return ""
+    }
+
+    fun write(prefs: android.content.SharedPreferences, value: String): Boolean = runCatching {
+        if (value.isBlank()) prefs.edit().remove("keyEncrypted").remove("key").apply()
+        else prefs.edit().putString("keyEncrypted", encrypt(value)).remove("key").apply()
+    }.isSuccess
+
+    private fun secretKey(): java.security.Key {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        (store.getKey(ALIAS, null) as? java.security.Key)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
+        generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    private fun decrypt(value: String): String {
+        val parts = value.split(":", limit = 2)
+        require(parts.size == 2) { "Invalid encrypted key." }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+        return cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)).toString(Charsets.UTF_8)
+    }
+}
 
 /** Everything the app can do, as the director needs to know it. */
 private fun directorCatalog(effects: EffectCatalog) = DirectorCatalog(
@@ -138,7 +190,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var mode by remember { mutableStateOf(prefs.getString("mode", MODE_BUILTIN)?.takeIf { it != MODE_DEVICE } ?: MODE_BUILTIN) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var model by remember { mutableStateOf(prefs.getString("model", "") ?: "") }
-    var key by remember { mutableStateOf(prefs.getString("key", "") ?: "") }
+    var key by remember { mutableStateOf(AiVideoSecret.read(context, prefs)) }
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
     var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
     var message by remember { mutableStateOf("") }
@@ -150,7 +202,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
         if (job != null) return
         val text = idea.trim()
         if (text.isEmpty()) { message = context.getString(R.string.ai_video_idea_hint); return }
-        prefs.edit().putString("mode", mode).putString("endpoint", endpoint).putString("model", model).putString("key", key)
+        if (!AiVideoSecret.write(prefs, key)) { message = "تعذر حفظ مفتاح API بشكل آمن على هذا الجهاز."; return }
+        prefs.edit().putString("mode", mode).putString("endpoint", endpoint).putString("model", model)
             .putBoolean("voice", voiceOn).putBoolean("portrait", portrait).apply()
         job = scope.launch {
             try {
