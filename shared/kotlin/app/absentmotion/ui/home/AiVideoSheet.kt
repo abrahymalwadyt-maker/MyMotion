@@ -168,7 +168,7 @@ private object AiVideoSecret {
     private const val ALIAS = "mymotion.ai.video.provider"
     private const val STORE = "AndroidKeyStore"
 
-    fun read(context: Context, prefs: android.content.SharedPreferences, encryptedName: String = "keyEncrypted", aliasSuffix: String = "director", legacyName: String = "key"): String {
+    fun read(prefs: android.content.SharedPreferences, encryptedName: String = "keyEncrypted", aliasSuffix: String = "director", legacyName: String = "key"): String {
         val encrypted = prefs.getString(encryptedName, null)
         if (!encrypted.isNullOrBlank()) return runCatching { decrypt(encrypted, aliasSuffix) }.getOrDefault("")
         val legacy = prefs.getString(legacyName, "").orEmpty()
@@ -272,12 +272,12 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var mode by remember { mutableStateOf(prefs.getString("mode", MODE_BUILTIN)?.takeIf { it != MODE_DEVICE } ?: MODE_BUILTIN) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var model by remember { mutableStateOf(prefs.getString("model", "") ?: "") }
-    var key by remember { mutableStateOf(AiVideoSecret.read(context, prefs)) }
+    var key by remember { mutableStateOf(AiVideoSecret.read(prefs)) }
     var ttsMode by remember { mutableStateOf(prefs.getString("ttsMode", TTS_DEVICE) ?: TTS_DEVICE) }
     var ttsEndpoint by remember { mutableStateOf(prefs.getString("ttsEndpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
-    var ttsModel by remember { mutableStateOf(prefs.getString("ttsModel", "gpt-4o-mini-tts") ?: "gpt-4o-mini-tts") }
-    var ttsVoice by remember { mutableStateOf(prefs.getString("ttsVoice", "alloy") ?: "alloy") }
-    var ttsKey by remember { mutableStateOf(AiVideoSecret.read(context, prefs, "ttsKeyEncrypted", "speech", "ttsKey")) }
+    var ttsModel by remember { mutableStateOf(prefs.getString("ttsModel", "") ?: "") }
+    var ttsVoice by remember { mutableStateOf(prefs.getString("ttsVoice", "") ?: "") }
+    var ttsKey by remember { mutableStateOf(AiVideoSecret.read(prefs, "ttsKeyEncrypted", "speech", "ttsKey")) }
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
     var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
     var message by remember { mutableStateOf("") }
