@@ -94,7 +94,10 @@ private object AiVideoSecret {
         val encrypted = prefs.getString("keyEncrypted", null)
         if (!encrypted.isNullOrBlank()) return runCatching { decrypt(encrypted) }.getOrDefault("")
         val legacy = prefs.getString("key", "").orEmpty()
-        if (legacy.isNotBlank() && write(prefs, legacy)) return legacy
+        if (legacy.isNotBlank()) {
+            if (write(prefs, legacy)) return legacy
+            prefs.edit().remove("key").apply()
+        }
         return ""
     }
 
