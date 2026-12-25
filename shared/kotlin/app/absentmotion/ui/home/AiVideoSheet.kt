@@ -85,50 +85,129 @@ private const val MODE_BUILTIN = "builtin"
 private const val MODE_DEVICE = "device"
 private const val MODE_EXTERNAL = "external"
 
+private const val TTS_DEVICE = "device"
+private const val TTS_EXTERNAL = "external"
+
+/** OpenAI-compatible speech endpoint. The API key is never sent anywhere except the configured HTTPS host. */
+private object ExternalSpeech {
+    private const val MAX_AUDIO_BYTES = 25 * 1024 * 1024
+
+    private fun resolve(endpoint: String): java.net.URL {
+        val typed = endpoint.trim()
+        require(typed.isNotEmpty()) { "أدخل عنوان خدمة الصوت." }
+        val uri = java.net.URI(if ("://" in typed) typed else "https://$typed")
+        val host = uri.host ?: throw IllegalArgumentException("عنوان خدمة الصوت غير صالح.")
+        val scheme = uri.scheme.lowercase()
+        require(scheme == "https" || (scheme == "http" && ExternalDirector.isLocalHost(host))) {
+            "استخدم HTTPS لحماية مفتاح API."
+        }
+        val path = uri.path.orEmpty().trimEnd('/')
+        val full = when {
+            path.endsWith("/audio/speech") -> path
+            path.endsWith("/v1") -> "$path/audio/speech"
+            path.isEmpty() -> "/v1/audio/speech"
+            else -> "$path/v1/audio/speech"
+        }
+        return java.net.URI(scheme, null, host, uri.port, full, uri.query, null).toURL()
+    }
+
+    fun synthesize(context: Context, endpoint: String, apiKey: String, model: String, voice: String, text: String): Uri {
+        require(apiKey.isNotBlank()) { "أدخل مفتاح API لخدمة الصوت." }
+        require(model.isNotBlank() && voice.isNotBlank()) { "أدخل اسم نموذج الصوت والصوت المطلوب." }
+        val connection = resolve(endpoint).openConnection() as java.net.HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 120_000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            val body = org.json.JSONObject()
+                .put("model", model.trim())
+                .put("voice", voice.trim())
+                .put("input", text)
+                .put("response_format", "mp3")
+                .toString()
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val bytes = stream?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(out.size() + count <= MAX_AUDIO_BYTES) { "ملف الصوت أكبر من الحد المسموح." }
+                    out.write(buffer, 0, count)
+                }
+                out.toByteArray()
+            } ?: ByteArray(0)
+            if (code !in 200..299) {
+                val detail = bytes.toString(Charsets.UTF_8).take(240)
+                throw java.io.IOException("خدمة الصوت أعادت $code. ${detail}")
+            }
+            require(bytes.size > 128) { "خدمة الصوت أعادت ملفاً فارغاً." }
+            val file = app.absentmotion.ai.aiFile(context, "mp3")
+            file.writeBytes(bytes)
+            return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+private suspend fun recordExternalScene(context: Context, endpoint: String, key: String, model: String, voice: String, text: String): MediaDeclaration {
+    val uri = withContext(Dispatchers.IO) { ExternalSpeech.synthesize(context, endpoint, key, model, voice, text) }
+    return audioDeclaration(context, uri)?.takeIf { it.duration > 0 }
+        ?: throw IllegalStateException("تعذر قراءة مدة ملف الصوت الناتج.")
+}
+
+
 /** Encrypts a user's provider key with a non-exportable key held by Android Keystore. */
 private object AiVideoSecret {
     private const val ALIAS = "mymotion.ai.video.provider"
     private const val STORE = "AndroidKeyStore"
 
-    fun read(context: Context, prefs: android.content.SharedPreferences): String {
-        val encrypted = prefs.getString("keyEncrypted", null)
-        if (!encrypted.isNullOrBlank()) return runCatching { decrypt(encrypted) }.getOrDefault("")
-        val legacy = prefs.getString("key", "").orEmpty()
+    fun read(context: Context, prefs: android.content.SharedPreferences, encryptedName: String = "keyEncrypted", aliasSuffix: String = "director", legacyName: String = "key"): String {
+        val encrypted = prefs.getString(encryptedName, null)
+        if (!encrypted.isNullOrBlank()) return runCatching { decrypt(encrypted, aliasSuffix) }.getOrDefault("")
+        val legacy = prefs.getString(legacyName, "").orEmpty()
         if (legacy.isNotBlank()) {
-            if (write(prefs, legacy)) return legacy
-            prefs.edit().remove("key").apply()
+            if (write(prefs, legacy, encryptedName, aliasSuffix, legacyName)) return legacy
+            prefs.edit().remove(legacyName).apply()
         }
         return ""
     }
 
-    fun write(prefs: android.content.SharedPreferences, value: String): Boolean = runCatching {
-        if (value.isBlank()) prefs.edit().remove("keyEncrypted").remove("key").apply()
-        else prefs.edit().putString("keyEncrypted", encrypt(value)).remove("key").apply()
+    fun write(prefs: android.content.SharedPreferences, value: String, encryptedName: String = "keyEncrypted", aliasSuffix: String = "director", legacyName: String = "key"): Boolean = runCatching {
+        if (value.isBlank()) prefs.edit().remove(encryptedName).remove(legacyName).apply()
+        else prefs.edit().putString(encryptedName, encrypt(value, aliasSuffix)).remove(legacyName).apply()
     }.isSuccess
 
-    private fun secretKey(): java.security.Key {
+    private fun secretKey(aliasSuffix: String): java.security.Key {
+        val alias = "$ALIAS.$aliasSuffix"
         val store = KeyStore.getInstance(STORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? java.security.Key)?.let { return it }
+        (store.getKey(alias, null) as? java.security.Key)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
-        generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true).build())
         return generator.generateKey()
     }
 
-    private fun encrypt(value: String): String {
+    private fun encrypt(value: String, aliasSuffix: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey(aliasSuffix))
         return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String): String {
+    private fun decrypt(value: String, aliasSuffix: String): String {
         val parts = value.split(":", limit = 2)
         require(parts.size == 2) { "Invalid encrypted key." }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(aliasSuffix), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
         return cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)).toString(Charsets.UTF_8)
     }
 }
@@ -194,6 +273,11 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var model by remember { mutableStateOf(prefs.getString("model", "") ?: "") }
     var key by remember { mutableStateOf(AiVideoSecret.read(context, prefs)) }
+    var ttsMode by remember { mutableStateOf(prefs.getString("ttsMode", TTS_DEVICE) ?: TTS_DEVICE) }
+    var ttsEndpoint by remember { mutableStateOf(prefs.getString("ttsEndpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
+    var ttsModel by remember { mutableStateOf(prefs.getString("ttsModel", "gpt-4o-mini-tts") ?: "gpt-4o-mini-tts") }
+    var ttsVoice by remember { mutableStateOf(prefs.getString("ttsVoice", "alloy") ?: "alloy") }
+    var ttsKey by remember { mutableStateOf(AiVideoSecret.read(context, prefs, "ttsKeyEncrypted", "speech", "ttsKey")) }
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
     var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
     var message by remember { mutableStateOf("") }
@@ -205,8 +289,10 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
         if (job != null) return
         val text = idea.trim()
         if (text.isEmpty()) { message = context.getString(R.string.ai_video_idea_hint); return }
-        if (!AiVideoSecret.write(prefs, key)) { message = "تعذر حفظ مفتاح API بشكل آمن على هذا الجهاز."; return }
+        if (!AiVideoSecret.write(prefs, key)) { message = "تعذر حفظ مفتاح AI بشكل آمن على هذا الجهاز."; return }
+        if (!AiVideoSecret.write(prefs, ttsKey, "ttsKeyEncrypted", "speech", "ttsKey")) { message = "تعذر حفظ مفتاح الصوت بشكل آمن على هذا الجهاز."; return }
         prefs.edit().putString("mode", mode).putString("endpoint", endpoint).putString("model", model)
+            .putString("ttsMode", ttsMode).putString("ttsEndpoint", ttsEndpoint).putString("ttsModel", ttsModel).putString("ttsVoice", ttsVoice)
             .putBoolean("voice", voiceOn).putBoolean("portrait", portrait).apply()
         job = scope.launch {
             try {
@@ -220,22 +306,37 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 }
                 val audio = ArrayList<MediaDeclaration?>()
                 if (voiceOn) {
-                    val available = voices ?: runCatching { speech.voices() }.getOrDefault(emptyList())
-                    val chosen = pickVoice(available, board.language == "ar")
-                    if (chosen == null) {
-                        message = context.getString(if (available.isEmpty()) R.string.ai_video_voice_none else R.string.ai_video_voice_no_arabic)
-                        return@launch
-                    }
                     var reason: String? = null
-                    board.scenes.forEachIndexed { i, scene ->
-                        message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
-                        audio += try {
-                            recordScene(context, speech, scene.narration.take(1500), chosen)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (reason == null) reason = e.message ?: e.javaClass.simpleName
-                            null
+                    if (ttsMode == TTS_EXTERNAL) {
+                        if (ttsKey.isBlank()) { message = "أدخل مفتاح API لخدمة الصوت أولاً."; return@launch }
+                        board.scenes.forEachIndexed { i, scene ->
+                            message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
+                            audio += try {
+                                recordExternalScene(context, ttsEndpoint, ttsKey, ttsModel, ttsVoice, scene.narration.take(1500))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (reason == null) reason = e.message ?: e.javaClass.simpleName
+                                null
+                            }
+                        }
+                    } else {
+                        val available = voices ?: runCatching { speech.voices() }.getOrDefault(emptyList())
+                        val chosen = pickVoice(available, board.language == "ar")
+                        if (chosen == null) {
+                            message = context.getString(if (available.isEmpty()) R.string.ai_video_voice_none else R.string.ai_video_voice_no_arabic)
+                            return@launch
+                        }
+                        board.scenes.forEachIndexed { i, scene ->
+                            message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
+                            audio += try {
+                                recordScene(context, speech, scene.narration.take(1500), chosen)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (reason == null) reason = e.message ?: e.javaClass.simpleName
+                                null
+                            }
                         }
                     }
                     if (audio.none { it != null }) {
@@ -309,6 +410,17 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                     Box(Modifier.weight(1f)) { Choice(stringResource(R.string.ai_video_portrait), portrait, true) { portrait = true } }
                 }
                 Choice(stringResource(R.string.ai_video_voice), voiceOn, true) { voiceOn = !voiceOn }
+                if (voiceOn) {
+                    Choice("صوت الجهاز (محلي)", ttsMode == TTS_DEVICE, true) { ttsMode = TTS_DEVICE }
+                    Choice("صوت AI واقعي (API)", ttsMode == TTS_EXTERNAL, true) { ttsMode = TTS_EXTERNAL }
+                    if (ttsMode == TTS_EXTERNAL) {
+                        Note("يدعم خدمات تحويل النص إلى كلام المتوافقة مع OpenAI Audio Speech API. استخدم عنوان HTTPS ومفتاحك الخاص.")
+                        Field("عنوان خدمة الصوت", ttsEndpoint, { ttsEndpoint = it })
+                        Field("نموذج الصوت", ttsModel, { ttsModel = it })
+                        Field("اسم الصوت", ttsVoice, { ttsVoice = it })
+                        Field("مفتاح API للصوت", ttsKey, { ttsKey = it }, secret = true)
+                    }
+                }
                 if (voiceOn && voices != null && voices.orEmpty().isEmpty()) Note(stringResource(R.string.ai_video_voice_none))
                 Spacer(Modifier.height(14.dp))
                 if (message.isNotEmpty()) {
