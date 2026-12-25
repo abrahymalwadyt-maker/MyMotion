@@ -48,7 +48,7 @@ object ExternalDirector {
 You are a motion graphics director for a video editor. Turn the user's idea into a storyboard.
 Reply with ONE JSON object and nothing else, in this shape:
 {"title": "...", "language": "language code of the narration", "scenes": [{"text": "short on-screen text, at most 12 words", "narration": "what the voice-over says in this scene, one or two sentences", "shape": "a shape id", "motionIn": "a motion id", "motionOut": "a motion id", "effect": "an effect id or empty", "durationSec": 4, "background": "#RRGGBB", "accent": "#RRGGBB", "textColor": "#RRGGBB"}]}
-Rules: 3 to 12 scenes. Write text and narration in the language of the user's idea. Use only ids from the lists below. Keep strong contrast between background and textColor. Vary shapes and motions between scenes. Make durationSec long enough to say the narration.
+Rules: 3 to 12 scenes. Write text and narration in the language of the user's idea. Use only ids from the lists below. Keep strong contrast between background and textColor. Vary shapes and motions between scenes. Make durationSec long enough to say the narration. Design each scene with a clear visual hierarchy: one short headline, one relevant icon-like shape chosen to match the meaning, and restrained decoration. Prefer readable short headlines, safe margins, and uncluttered compositions. Choose effects only when they strengthen the message; do not repeat the same effect in consecutive scenes. Use a coherent palette across the video, but ensure every text color remains readable on its own background.
 ${catalog.abilities()}""".trim()
 
     fun body(idea: String, config: ExternalConfig, catalog: DirectorCatalog): String = JSONObject()
