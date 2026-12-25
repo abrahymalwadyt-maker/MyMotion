@@ -125,11 +125,12 @@ object SceneBuilder {
             // 4. Section marker: small bar and the scene number
             val markerY = if (sideBySide) hf * 0.14f else hf * 0.115f
             val markerX = if (sideBySide) wf * 0.64f else wf / 2f
-            val bar = rect("Marker ${i + 1}", at(0), end, markerX, markerY + unit * 0.045f, unit * 0.11f, unit * 0.010f, s.accent)
+            val bar = rect("Marker ${i + 1}", at(0), end, markerX, markerY + unit * 0.045f, unit * 0.11f, unit * 0.010f, markerColor)
             scene = scene.add(bar)
             animated += bar.id to null
+            val markerColor = ensureContrast(s.accent, s.background, 3.0)
             val number = text(
-                "Number ${i + 1}", at(100), end, markerX, markerY, String.format(java.util.Locale.US, "%02d / %02d", i + 1, count), unit * 0.020f, unit * 0.3f, s.accent, font,
+                "Number ${i + 1}", at(100), end, markerX, markerY, String.format(java.util.Locale.US, "%02d / %02d", i + 1, count), unit * 0.020f, unit * 0.3f, markerColor, font,
             )
             scene = scene.add(number)
             animated += number.id to null
@@ -145,7 +146,8 @@ object SceneBuilder {
                 else -> hf * 0.66f
             }
             val wrap = if (sideBySide) wf * 0.40f else wf * 0.84f
-            val headline = text("Text ${i + 1}", at(180), end, headlineX, headlineY, s.text, unit * base * factor, wrap, s.textColor, font)
+            val headlineColor = ensureContrast(s.textColor, s.background, 4.5)
+            val headline = text("Text ${i + 1}", at(180), end, headlineX, headlineY, s.text, unit * base * factor, wrap, headlineColor, font)
             scene = scene.add(headline)
             animated += headline.id to null
 
@@ -171,6 +173,24 @@ object SceneBuilder {
             runCatching { scene.withTransition(backgrounds[i], backgrounds[i + 1], TransitionKind.CrossDissolve, TRANSITION_MS).scene }.getOrNull()?.let { scene = it }
         }
         return scene
+    }
+
+    /** Keeps generated text readable even when a model chooses a low-contrast palette. */
+    private fun ensureContrast(foreground: Int, background: Int, minimum: Double): Int {
+        fun luminance(color: Int): Double {
+            fun linear(shift: Int): Double {
+                val value = ((color ushr shift) and 0xFF) / 255.0
+                return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+        }
+        val bg = luminance(background)
+        val fg = luminance(foreground)
+        val ratio = (maxOf(bg, fg) + 0.05) / (minOf(bg, fg) + 0.05)
+        if (ratio >= minimum) return foreground
+        val blackRatio = (bg + 0.05) / 0.05
+        val whiteRatio = 1.05 / (bg + 0.05)
+        return if (blackRatio >= whiteRatio) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
     }
 
     private fun mix(a: Int, b: Int, t: Float): Int {
