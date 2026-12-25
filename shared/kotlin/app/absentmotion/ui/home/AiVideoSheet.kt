@@ -111,7 +111,7 @@ private object ExternalSpeech {
         return java.net.URI(scheme, null, host, uri.port, full, uri.query, null).toURL()
     }
 
-    fun synthesize(context: Context, endpoint: String, apiKey: String, model: String, voice: String, text: String): Uri {
+    fun synthesize(context: Context, endpoint: String, apiKey: String, model: String, voice: String, instructions: String, text: String): Uri {
         require(apiKey.isNotBlank()) { "أدخل مفتاح API لخدمة الصوت." }
         require(model.isNotBlank() && voice.isNotBlank()) { "أدخل اسم نموذج الصوت والصوت المطلوب." }
         val connection = resolve(endpoint).openConnection() as java.net.HttpURLConnection
@@ -127,6 +127,7 @@ private object ExternalSpeech {
                 .put("voice", voice.trim())
                 .put("input", text)
                 .put("response_format", "mp3")
+                .apply { if (instructions.isNotBlank()) put("instructions", instructions.trim()) }
                 .toString()
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
@@ -156,8 +157,8 @@ private object ExternalSpeech {
     }
 }
 
-private suspend fun recordExternalScene(context: Context, endpoint: String, key: String, model: String, voice: String, text: String): MediaDeclaration {
-    val uri = withContext(Dispatchers.IO) { ExternalSpeech.synthesize(context, endpoint, key, model, voice, text) }
+private suspend fun recordExternalScene(context: Context, endpoint: String, key: String, model: String, voice: String, instructions: String, text: String): MediaDeclaration {
+    val uri = withContext(Dispatchers.IO) { ExternalSpeech.synthesize(context, endpoint, key, model, voice, instructions, text) }
     return audioDeclaration(context, uri)?.takeIf { it.duration > 0 }
         ?: throw IllegalStateException("تعذر قراءة مدة ملف الصوت الناتج.")
 }
@@ -277,6 +278,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var ttsEndpoint by remember { mutableStateOf(prefs.getString("ttsEndpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1") }
     var ttsModel by remember { mutableStateOf(prefs.getString("ttsModel", "") ?: "") }
     var ttsVoice by remember { mutableStateOf(prefs.getString("ttsVoice", "") ?: "") }
+    var ttsInstructions by remember { mutableStateOf(prefs.getString("ttsInstructions", "ألقِ النص بصوت بشري طبيعي وواضح، مع تنغيم مناسب للمعنى ووقفات مريحة، وانطق العربية بطلاقة.") ?: "") }
     var ttsKey by remember { mutableStateOf(AiVideoSecret.read(prefs, "ttsKeyEncrypted", "speech", "ttsKey")) }
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
     var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
@@ -292,7 +294,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
         if (!AiVideoSecret.write(prefs, key)) { message = "تعذر حفظ مفتاح AI بشكل آمن على هذا الجهاز."; return }
         if (!AiVideoSecret.write(prefs, ttsKey, "ttsKeyEncrypted", "speech", "ttsKey")) { message = "تعذر حفظ مفتاح الصوت بشكل آمن على هذا الجهاز."; return }
         prefs.edit().putString("mode", mode).putString("endpoint", endpoint).putString("model", model)
-            .putString("ttsMode", ttsMode).putString("ttsEndpoint", ttsEndpoint).putString("ttsModel", ttsModel).putString("ttsVoice", ttsVoice)
+            .putString("ttsMode", ttsMode).putString("ttsEndpoint", ttsEndpoint).putString("ttsModel", ttsModel).putString("ttsVoice", ttsVoice).putString("ttsInstructions", ttsInstructions)
             .putBoolean("voice", voiceOn).putBoolean("portrait", portrait).apply()
         job = scope.launch {
             try {
@@ -312,7 +314,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                         board.scenes.forEachIndexed { i, scene ->
                             message = context.getString(R.string.ai_video_voicing, i + 1, board.scenes.size)
                             audio += try {
-                                recordExternalScene(context, ttsEndpoint, ttsKey, ttsModel, ttsVoice, scene.narration.take(1500))
+                                recordExternalScene(context, ttsEndpoint, ttsKey, ttsModel, ttsVoice, ttsInstructions, scene.narration.take(1500))
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -418,6 +420,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                         Field("عنوان خدمة الصوت", ttsEndpoint, { ttsEndpoint = it })
                         Field("نموذج الصوت", ttsModel, { ttsModel = it })
                         Field("اسم الصوت", ttsVoice, { ttsVoice = it })
+                        Field("أسلوب الإلقاء", ttsInstructions, { ttsInstructions = it })
                         Field("مفتاح API للصوت", ttsKey, { ttsKey = it }, secret = true)
                     }
                 }
