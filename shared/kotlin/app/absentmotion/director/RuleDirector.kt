@@ -30,7 +30,7 @@ object RuleDirector {
             StoryScene(
                 text = headline(narration),
                 narration = narration,
-                shape = shapes.takeIf { it.isNotEmpty() }?.let { it[(i + Math.floorMod(seed, it.size)) % it.size] },
+                shape = semanticShape(narration, shapes, i, seed),
                 motionIn = motions.takeIf { it.isNotEmpty() }?.let { it[(i + Math.floorMod(seed, it.size)) % it.size] } ?: fade,
                 motionOut = fade,
                 effect = if (i % 3 == 1) effects.takeIf { it.isNotEmpty() }?.let { it[(i / 3) % it.size] } else null,
@@ -42,6 +42,20 @@ object RuleDirector {
         }
         val title = clean.lineSequence().first().trim().take(40).ifEmpty { "Video" }
         return Storyboard(title, if (isArabic(clean)) "ar" else null, scenes)
+    }
+
+    /** Picks a simple visual motif from the meaning of the narration before falling back to the rotating shape pool. */
+    private fun semanticShape(narration: String, shapes: List<String>, index: Int, seed: Int): String? {
+        if (shapes.isEmpty()) return null
+        val text = narration.lowercase(java.util.Locale.ROOT)
+        val preferred = when {
+            listOf("تقدم", "زيادة", "نمو", "اتجاه", "خطوة", "progress", "growth", "increase", "direction").any(text::contains) -> ".arrow"
+            listOf("تحذير", "تنبيه", "خطر", "warning", "alert", "caution").any(text::contains) -> ".triangle"
+            listOf("نجاح", "إنجاز", "هدف", "مهم", "success", "achievement", "goal", "important").any(text::contains) -> ".star"
+            listOf("فكرة", "ابتكار", "إبداع", "idea", "innovation", "creative").any(text::contains) -> ".multifoil"
+            else -> null
+        }
+        return preferred?.takeIf { it in shapes } ?: shapes[(index + Math.floorMod(seed, shapes.size)) % shapes.size]
     }
 
     /** A short line for the screen: the first clause that is neither too short nor too long, else the first words. */
