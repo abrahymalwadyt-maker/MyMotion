@@ -125,10 +125,10 @@ object SceneBuilder {
             // 4. Section marker: small bar and the scene number
             val markerY = if (sideBySide) hf * 0.14f else hf * 0.115f
             val markerX = if (sideBySide) wf * 0.64f else wf / 2f
+            val markerColor = ensureContrast(s.accent, s.background, 3.0)
             val bar = rect("Marker ${i + 1}", at(0), end, markerX, markerY + unit * 0.045f, unit * 0.11f, unit * 0.010f, markerColor)
             scene = scene.add(bar)
             animated += bar.id to null
-            val markerColor = ensureContrast(s.accent, s.background, 3.0)
             val number = text(
                 "Number ${i + 1}", at(100), end, markerX, markerY, String.format(java.util.Locale.US, "%02d / %02d", i + 1, count), unit * 0.020f, unit * 0.3f, markerColor, font,
             )
