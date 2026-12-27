@@ -188,7 +188,7 @@ private object AiVideoSecret {
     private fun secretKey(aliasSuffix: String): java.security.Key {
         val alias = "$ALIAS.$aliasSuffix"
         val store = KeyStore.getInstance(STORE).apply { load(null) }
-        (store.getKey(alias, null) as? java.security.Key)?.let { return it }
+        store.getKey(alias, null)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
         generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
