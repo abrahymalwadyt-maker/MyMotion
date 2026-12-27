@@ -99,7 +99,7 @@ object SceneBuilder {
                 "quote", "minimal" -> listOf(Triple(0.84f, 0.18f, 0.12f))
                 else -> listOf(Triple(0.50f, 0.34f, 0.32f))
             }
-            val cues = if (s.visuals.isNotEmpty()) s.visuals else fallback.mapIndexedNotNull { index, point ->
+            val authoredCues = if (s.visuals.isNotEmpty()) s.visuals else fallback.mapIndexedNotNull { index, point ->
                 val id = if (index == 0) s.shape ?: ".circle" else listOf(".star", ".triangle", ".roundrect")[index % 3]
                 if (shape(id)?.fillType != "color") null else VisualCue(
                     shape = id, x = point.first, y = point.second, size = point.third,
@@ -109,6 +109,9 @@ object SceneBuilder {
                     motion = if (index == 0) s.motionIn else null,
                 )
             }
+            // Reserve a clean editorial zone for the headline. AI coordinates are suggestions,
+            // not permission to place a large graphic on top of the words.
+            val cues = protectHeadlineArea(authoredCues, s.layout)
 
             // Draw connectors first so the AI-authored nodes sit above them.
             if (s.layout == "diagram" || s.layout == "timeline") {
@@ -157,7 +160,16 @@ object SceneBuilder {
             }
             val chars = s.text.length
             val factor = when { chars > 80 -> 0.58f; chars > 50 -> 0.72f; chars > 28 -> 0.86f; else -> 1f }
-            val headlineColor = ensureContrast(s.textColor, s.background, 4.5)
+            // Add a subtle high-contrast backing plate. This keeps text readable even when
+            // a model chooses a palette that looks good globally but fails behind the headline.
+            val plateColor = readablePlate(s.background)
+            val plateHeight = unit * baseSize * factor * 2.35f
+            val plate = rect(
+                "Headline contrast plate ${i + 1}", at(90), end,
+                headlineX, headlineY, wrap * 1.04f, plateHeight, plateColor,
+            ).withTransform("opacity", 0.82f)
+            scene = scene.add(plate)
+            val headlineColor = ensureContrast(s.textColor, plateColor, 7.0)
             val alignName = when (align.toInt()) { 0 -> "left"; 2 -> "right"; else -> "center" }
             val headline = text(
                 "Shot title ${i + 1}", at(120), end, headlineX, headlineY, s.text,
@@ -186,6 +198,59 @@ object SceneBuilder {
             runCatching { scene.withTransition(backgrounds[i], backgrounds[i + 1], TransitionKind.CrossDissolve, TRANSITION_MS).scene }.getOrNull()?.let { scene = it }
         }
         return scene
+    }
+
+    private data class NormalizedBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /** Moves any AI graphic that collides with the headline into a composition-specific safe zone. */
+    private fun protectHeadlineArea(cues: List<VisualCue>, layout: String): List<VisualCue> {
+        val box = when (layout) {
+            "split" -> NormalizedBox(0.50f, 0.36f, 0.97f, 0.66f)
+            "radial" -> NormalizedBox(0.07f, 0.73f, 0.93f, 0.96f)
+            "timeline" -> NormalizedBox(0.08f, 0.06f, 0.92f, 0.30f)
+            "quote" -> NormalizedBox(0.10f, 0.37f, 0.90f, 0.69f)
+            "impact" -> NormalizedBox(0.05f, 0.67f, 0.95f, 0.93f)
+            "diagram" -> NormalizedBox(0.06f, 0.74f, 0.94f, 0.96f)
+            "collage" -> NormalizedBox(0.06f, 0.04f, 0.94f, 0.24f)
+            "minimal" -> NormalizedBox(0.10f, 0.61f, 0.90f, 0.86f)
+            else -> NormalizedBox(0.04f, 0.66f, 0.96f, 0.94f)
+        }
+        val anchors = when (layout) {
+            "split" -> listOf(0.24f to 0.43f, 0.27f to 0.68f, 0.22f to 0.22f)
+            "radial" -> listOf(0.50f to 0.36f, 0.22f to 0.28f, 0.78f to 0.28f)
+            "timeline" -> listOf(0.20f to 0.54f, 0.50f to 0.54f, 0.80f to 0.54f)
+            "quote" -> listOf(0.50f to 0.18f, 0.20f to 0.20f, 0.80f to 0.20f)
+            "impact" -> listOf(0.50f to 0.34f, 0.22f to 0.35f, 0.78f to 0.35f)
+            "diagram" -> listOf(0.50f to 0.40f, 0.24f to 0.50f, 0.76f to 0.50f)
+            "collage" -> listOf(0.28f to 0.48f, 0.70f to 0.48f, 0.52f to 0.66f)
+            "minimal" -> listOf(0.50f to 0.32f, 0.22f to 0.28f, 0.78f to 0.28f)
+            else -> listOf(0.50f to 0.34f, 0.22f to 0.34f, 0.78f to 0.34f)
+        }
+        return cues.mapIndexed { index, cue ->
+            val radius = cue.size.coerceAtMost(0.48f) / 2f
+            val overlaps = cue.x + radius > box.left && cue.x - radius < box.right &&
+                cue.y + radius > box.top && cue.y - radius < box.bottom
+            if (!overlaps) cue.copy(size = cue.size.coerceAtMost(0.48f))
+            else {
+                val anchor = anchors[index % anchors.size]
+                cue.copy(
+                    x = anchor.first,
+                    y = anchor.second,
+                    size = cue.size.coerceAtMost(0.30f),
+                    opacity = cue.opacity.coerceAtMost(0.88f),
+                )
+            }
+        }
+    }
+
+    /** A near-black or near-white plate is selected from background luminance. */
+    private fun readablePlate(background: Int): Int {
+        fun channel(shift: Int): Double {
+            val value = ((background ushr shift) and 0xFF) / 255.0
+            return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
+        }
+        val luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        return if (luminance > 0.42) 0xFF101318.toInt() else 0xFFF8FAFC.toInt()
     }
 
     /** Keeps generated text readable even when a model chooses a low-contrast palette. */
