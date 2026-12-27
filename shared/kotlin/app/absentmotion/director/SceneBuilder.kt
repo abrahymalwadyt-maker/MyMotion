@@ -56,29 +56,26 @@ object SceneBuilder {
         val backgrounds = ArrayList<Long>()
         var start = 0
         board.scenes.forEachIndexed { i, s ->
-            val role = when {
-                i == 0 -> Role.Title
-                i == count - 1 && count > 2 -> Role.Closing
-                i % 2 == 1 -> Role.Statement
-                else -> Role.Split
-            }
             val narrationMs = audio.getOrNull(i)?.duration?.takeIf { it > 0 }?.let { (it / 1000).toInt() } ?: 0
             val length = maxOf(s.durationMs, if (narrationMs > 0) narrationMs + NARRATION_TAIL_MS else 0)
             val frame = scene.frameAt(start)
             val begin = scene.frameStart(frame)
             val end = scene.endTimeFor(frame, length)
-            val sideBySide = role == Role.Split && landscape
-            val animated = ArrayList<Pair<Long, String?>>()
             fun at(offsetMs: Int) = scene.frameStart(scene.frameAt(begin + offsetMs))
 
-            // 1. Gradient background (and the scene's colour effect, if it has one)
-            val darker = mix(s.background, 0xFF000000.toInt(), 0.35f)
-            val lighter = mix(s.background, s.accent, 0.28f)
-            val angle = listOf(floatArrayOf(0f, 0f, 1f, 1f), floatArrayOf(0f, 1f, 1f, 0f), floatArrayOf(0.5f, 0f, 0.5f, 1f))[i % 3]
+            // Each shot gets its own authored background treatment, not a repeated title-card template.
+            val darker = mix(s.background, 0xFF000000.toInt(), 0.32f)
+            val lighter = mix(s.background, s.accent, 0.22f)
+            val angle = listOf(
+                floatArrayOf(0f, 0f, 1f, 1f),
+                floatArrayOf(0f, 1f, 1f, 0f),
+                floatArrayOf(0.5f, 0f, 0.5f, 1f),
+                floatArrayOf(1f, 0f, 0f, 1f),
+            )[i % 4]
             var background = Layer(XmlNode(
                 "shape",
                 linkedMapOf(
-                    "id" to "${Layer.newId()}", "label" to "Background ${i + 1}", "startTime" to "$begin", "endTime" to "$end",
+                    "id" to "${Layer.newId()}", "label" to "Shot background ${i + 1}", "startTime" to "$begin", "endTime" to "$end",
                     "fillType" to "gradient", "mediaFillMode" to "fill", "s" to ".rect",
                 ),
                 listOf(
@@ -90,81 +87,97 @@ object SceneBuilder {
             backgrounds += background.id
             scene = scene.add(background)
 
-            // 2. Drifting decoration behind everything
-            shape(".circle")?.takeIf { it.fillType == "color" }?.let { circle ->
-                val layer = specLayer(circle, "Decoration ${i + 1}a", begin, end, if (i % 2 == 0) wf * 0.9f else wf * 0.1f, hf * 0.12f, unit * 0.95f, s.accent).withTransform("opacity", 0.10f)
-                scene = scene.add(layer)
-                animated += layer.id to "float"
+            // The AI supplies a shot-specific composition and normalized object coordinates.
+            // The fallback keeps the built-in offline director useful without pretending it is generative.
+            val fallback = when (s.layout) {
+                "split" -> listOf(Triple(0.27f, 0.47f, 0.36f))
+                "radial" -> listOf(Triple(0.50f, 0.42f, 0.34f), Triple(0.22f, 0.24f, 0.13f), Triple(0.78f, 0.24f, 0.13f))
+                "timeline" -> listOf(Triple(0.20f, 0.48f, 0.15f), Triple(0.50f, 0.48f, 0.15f), Triple(0.80f, 0.48f, 0.15f))
+                "impact" -> listOf(Triple(0.50f, 0.34f, 0.48f))
+                "diagram" -> listOf(Triple(0.50f, 0.34f, 0.22f), Triple(0.25f, 0.58f, 0.13f), Triple(0.75f, 0.58f, 0.13f))
+                "collage" -> listOf(Triple(0.28f, 0.36f, 0.24f), Triple(0.70f, 0.30f, 0.18f), Triple(0.55f, 0.58f, 0.22f))
+                "quote", "minimal" -> listOf(Triple(0.84f, 0.18f, 0.12f))
+                else -> listOf(Triple(0.50f, 0.34f, 0.32f))
             }
-            (shape(".star") ?: shape(".circle"))?.takeIf { it.fillType == "color" }?.let { star ->
-                val layer = specLayer(star, "Decoration ${i + 1}b", begin, end, if (i % 2 == 0) wf * 0.08f else wf * 0.92f, hf * 0.92f, unit * 0.6f, s.accent).withTransform("opacity", 0.08f)
-                scene = scene.add(layer)
-                animated += layer.id to "rotate"
+            val cues = if (s.visuals.isNotEmpty()) s.visuals else fallback.mapIndexedNotNull { index, point ->
+                val id = if (index == 0) s.shape ?: ".circle" else listOf(".star", ".triangle", ".roundrect")[index % 3]
+                if (shape(id)?.fillType != "color") null else VisualCue(
+                    shape = id, x = point.first, y = point.second, size = point.third,
+                    rotation = if (index == 1) -12f else if (index == 2) 12f else 0f,
+                    opacity = if (index == 0) 0.96f else 0.72f,
+                    color = if (index % 2 == 0) s.accent else mix(s.accent, 0xFFFFFFFF.toInt(), 0.22f),
+                    motion = if (index == 0) s.motionIn else null,
+                )
             }
 
-            // 3. Hero shape
-            val heroSpec = s.shape?.let(shape)?.takeIf { it.fillType == "color" } ?: shape(".circle")?.takeIf { it.fillType == "color" }
-            val heroLoop = when (role) { Role.Closing -> "heartbeat"; Role.Split -> "pulse"; else -> "float" }
-            if (heroSpec != null && role != Role.Statement) {
-                val (x, y, size) = when {
-                    sideBySide -> Triple(wf * 0.27f, hf * 0.5f, unit * 0.46f)
-                    role == Role.Title -> Triple(wf / 2f, hf * 0.30f, unit * 0.34f)
-                    else -> Triple(wf / 2f, hf * 0.30f, unit * 0.30f)
+            // Draw connectors first so the AI-authored nodes sit above them.
+            if (s.layout == "diagram" || s.layout == "timeline") {
+                val ordered = if (s.layout == "timeline") cues.sortedBy { it.x } else cues
+                ordered.zipWithNext().forEachIndexed { edgeIndex, pair ->
+                    val dx = (pair.second.x - pair.first.x) * wf
+                    val dy = (pair.second.y - pair.first.y) * hf
+                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (distance > unit * 0.04f) {
+                        val connector = rect(
+                            "Connection ${i + 1}-${edgeIndex + 1}", begin, end,
+                            (pair.first.x + pair.second.x) * wf / 2f,
+                            (pair.first.y + pair.second.y) * hf / 2f,
+                            distance, unit * 0.006f, mix(s.accent, s.background, 0.18f),
+                        ).withRotation(Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat())
+                        scene = scene.add(connector)
+                    }
                 }
-                shape(".circle")?.takeIf { it.fillType == "color" }?.let { halo ->
-                    val layer = specLayer(halo, "Halo ${i + 1}", begin, end, x, y, size * 1.5f, s.accent).withTransform("opacity", 0.18f)
-                    scene = scene.add(layer)
-                    animated += layer.id to "pulse"
-                }
-                val layer = specLayer(heroSpec, "Shape ${i + 1}", begin, end, x, y, size, s.accent)
-                scene = scene.add(layer)
-                animated += layer.id to heroLoop
-                animated += layer.id to null
             }
 
-            // 4. Section marker: small bar and the scene number
-            val markerY = if (sideBySide) hf * 0.14f else hf * 0.115f
-            val markerX = if (sideBySide) wf * 0.64f else wf / 2f
-            val markerColor = ensureContrast(s.accent, s.background, 3.0)
-            val bar = rect("Marker ${i + 1}", at(0), end, markerX, markerY + unit * 0.045f, unit * 0.11f, unit * 0.010f, markerColor)
-            scene = scene.add(bar)
-            animated += bar.id to null
-            val number = text(
-                "Number ${i + 1}", at(100), end, markerX, markerY, String.format(java.util.Locale.US, "%02d / %02d", i + 1, count), unit * 0.020f, unit * 0.3f, markerColor, font,
-            )
-            scene = scene.add(number)
-            animated += number.id to null
+            cues.forEachIndexed { cueIndex, cue ->
+                val spec = shape(cue.shape)?.takeIf { it.fillType == "color" } ?: return@forEachIndexed
+                var layer = specLayer(
+                    spec, "AI visual ${i + 1}-${cueIndex + 1}", begin, end,
+                    cue.x * wf, cue.y * hf, cue.size * unit, cue.color ?: s.accent,
+                ).withTransform("opacity", cue.opacity).withRotation(cue.rotation)
+                scene = scene.add(layer)
+                val entrance = cue.motion ?: if (cueIndex == 0) s.motionIn else null
+                entrance?.let { scene = scene.withAnimation(layer.id, MotionSlot.In, it, IN_MS) }
+                s.motionOut?.let { scene = scene.withAnimation(layer.id, MotionSlot.Out, it, OUT_MS) }
+            }
 
-            // 5. Headline
+            // The headline is placed according to the shot's editorial composition.
+            val (headlineX, headlineY, wrap, align, baseSize) = when (s.layout) {
+                "split" -> if (arabic) floatArrayOf(wf * 0.73f, hf * 0.50f, wf * 0.42f, 2f, 0.047f)
+                    else floatArrayOf(wf * 0.73f, hf * 0.50f, wf * 0.42f, 0f, 0.047f)
+                "radial" -> floatArrayOf(wf * 0.50f, hf * 0.84f, wf * 0.84f, 1f, 0.040f)
+                "timeline" -> floatArrayOf(wf * 0.50f, hf * 0.18f, wf * 0.82f, 1f, 0.043f)
+                "quote" -> floatArrayOf(wf * 0.50f, hf * 0.53f, wf * 0.78f, 1f, 0.060f)
+                "impact" -> floatArrayOf(wf * 0.50f, hf * 0.78f, wf * 0.88f, 1f, 0.060f)
+                "diagram" -> floatArrayOf(wf * 0.50f, hf * 0.84f, wf * 0.86f, 1f, 0.038f)
+                "collage" -> floatArrayOf(wf * 0.50f, hf * 0.12f, wf * 0.86f, 1f, 0.042f)
+                "minimal" -> floatArrayOf(wf * 0.50f, hf * 0.72f, wf * 0.76f, 1f, 0.052f)
+                else -> if (arabic) floatArrayOf(wf * 0.84f, hf * 0.78f, wf * 0.72f, 2f, 0.052f)
+                    else floatArrayOf(wf * 0.16f, hf * 0.78f, wf * 0.72f, 0f, 0.052f)
+            }
             val chars = s.text.length
-            val factor = when { chars > 80 -> 0.62f; chars > 50 -> 0.78f; chars > 28 -> 0.9f; else -> 1f }
-            val base = when (role) { Role.Title -> 0.050f; Role.Closing -> 0.046f; Role.Statement -> 0.052f; Role.Split -> 0.042f }
-            val headlineX = if (sideBySide) wf * 0.64f else wf / 2f
-            val headlineY = when {
-                sideBySide -> hf * 0.50f
-                role == Role.Statement -> hf * 0.50f
-                else -> hf * 0.66f
-            }
-            val wrap = if (sideBySide) wf * 0.40f else wf * 0.84f
+            val factor = when { chars > 80 -> 0.58f; chars > 50 -> 0.72f; chars > 28 -> 0.86f; else -> 1f }
             val headlineColor = ensureContrast(s.textColor, s.background, 4.5)
-            val headline = text("Text ${i + 1}", at(180), end, headlineX, headlineY, s.text, unit * base * factor, wrap, headlineColor, font)
+            val alignName = when (align.toInt()) { 0 -> "left"; 2 -> "right"; else -> "center" }
+            val headline = text(
+                "Shot title ${i + 1}", at(120), end, headlineX, headlineY, s.text,
+                unit * baseSize * factor, wrap, headlineColor, font, alignName,
+            )
             scene = scene.add(headline)
-            animated += headline.id to null
+            scene = scene.withAnimation(headline.id, MotionSlot.In, s.motionIn ?: "fade", IN_MS)
+            s.motionOut?.let { scene = scene.withAnimation(headline.id, MotionSlot.Out, it, OUT_MS) }
 
-            // 6. Progress bar along the bottom edge
-            val progressWidth = wf * (i + 1) / count
-            val progress = rect("Progress ${i + 1}", begin, end, progressWidth / 2f, hf - unit * 0.005f, progressWidth, unit * 0.010f, s.accent)
-            scene = scene.add(progress)
-
-            // Motions: the entrance and exit of everything, then the endless loops
-            for ((id, loop) in animated) {
-                if (loop != null) {
-                    scene = scene.withAnimation(id, MotionSlot.Loop, loop, if (loop == "rotate") 20000 else 4500)
-                } else {
-                    scene = scene.withAnimation(id, MotionSlot.In, s.motionIn, IN_MS)
-                    scene = scene.withAnimation(id, MotionSlot.Out, s.motionOut, OUT_MS)
-                }
+            // A restrained editorial accent is used only where it supports the chosen layout.
+            if (s.layout == "quote" || s.layout == "minimal") {
+                val accentLine = rect(
+                    "Editorial accent ${i + 1}", begin, end,
+                    if (arabic) wf * 0.82f else wf * 0.18f, headlineY + unit * 0.075f,
+                    unit * 0.12f, unit * 0.008f, s.accent,
+                )
+                scene = scene.add(accentLine)
+                scene = scene.withAnimation(accentLine.id, MotionSlot.In, "fade", IN_MS)
             }
+
             audio.getOrNull(i)?.let { media -> scene.audioLayer(media, frame)?.let { scene = scene.add(it, listOf(media)) } }
             start = end + 1
         }
