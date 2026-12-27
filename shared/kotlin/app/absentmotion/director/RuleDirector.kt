@@ -27,10 +27,12 @@ object RuleDirector {
         val effects = effectPool.filter { it in catalog.effectIds }
         val scenes = groups.mapIndexed { i, narration ->
             val words = narration.split(Regex("\\s+"))
+            val layout = semanticLayout(narration, i, seed)
+            val hero = semanticShape(narration, shapes, i, seed)
             StoryScene(
                 text = headline(narration),
                 narration = narration,
-                shape = semanticShape(narration, shapes, i, seed),
+                shape = hero,
                 motionIn = motions.takeIf { it.isNotEmpty() }?.let { it[(i + Math.floorMod(seed, it.size)) % it.size] } ?: fade,
                 motionOut = fade,
                 effect = if (i % 3 == 1) effects.takeIf { it.isNotEmpty() }?.let { it[(i / 3) % it.size] } else null,
@@ -38,10 +40,52 @@ object RuleDirector {
                 background = palette.first,
                 accent = palette.second,
                 textColor = palette.third,
+                layout = layout,
+                visuals = offlineVisuals(layout, hero, shapes, motions, i, seed, palette.second),
             )
         }
         val title = clean.lineSequence().first().trim().take(40).ifEmpty { "Video" }
         return Storyboard(title, if (isArabic(clean)) "ar" else null, scenes)
+    }
+
+    /** A lightweight offline art director: chooses a composition from the sentence's rhetorical job. */
+    private fun semanticLayout(text: String, index: Int, seed: Int): String {
+        val t = text.lowercase(java.util.Locale.ROOT)
+        return when {
+            listOf("مقارنة", "بين", "لكن", "بينما", "versus", "compare", "difference").any(t::contains) -> "split"
+            listOf("خطوة", "مرحلة", "أولاً", "ثانياً", "أخيراً", "عملية", "step", "stage", "process").any(t::contains) -> "timeline"
+            listOf("تحذير", "خطر", "انتبه", "مهم", "warning", "danger", "urgent").any(t::contains) -> "impact"
+            listOf("اقتباس", "قال", "تذكر", "حقيقة", "quote", "remember", "truth").any(t::contains) -> "quote"
+            listOf("فكرة", "ابتكار", "شبكة", "علاقة", "idea", "system", "network").any(t::contains) -> "radial"
+            else -> listOf("cinematic", "collage", "diagram", "minimal", "radial")[Math.floorMod(index + seed, 5)]
+        }
+    }
+
+    /** Builds a small, meaning-led vector composition for offline mode. */
+    private fun offlineVisuals(
+        layout: String, hero: String?, shapes: List<String>, motions: List<String>,
+        index: Int, seed: Int, accent: Int,
+    ): List<VisualCue> {
+        if (shapes.isEmpty()) return emptyList()
+        val points = when (layout) {
+            "split" -> listOf(Triple(0.25f, 0.46f, 0.34f), Triple(0.37f, 0.61f, 0.12f))
+            "timeline" -> listOf(Triple(0.18f, 0.49f, 0.13f), Triple(0.50f, 0.49f, 0.13f), Triple(0.82f, 0.49f, 0.13f))
+            "impact" -> listOf(Triple(0.50f, 0.34f, 0.46f), Triple(0.78f, 0.22f, 0.12f))
+            "quote", "minimal" -> listOf(Triple(0.84f, 0.18f, 0.11f))
+            "diagram" -> listOf(Triple(0.50f, 0.32f, 0.20f), Triple(0.25f, 0.58f, 0.12f), Triple(0.75f, 0.58f, 0.12f))
+            "collage" -> listOf(Triple(0.27f, 0.36f, 0.22f), Triple(0.70f, 0.28f, 0.17f), Triple(0.56f, 0.58f, 0.20f))
+            else -> listOf(Triple(0.50f, 0.38f, 0.30f), Triple(0.22f, 0.24f, 0.10f), Triple(0.78f, 0.26f, 0.12f))
+        }
+        return points.mapIndexed { n, point ->
+            val id = if (n == 0 && hero in shapes) hero!! else shapes[(index + n + Math.floorMod(seed, shapes.size)) % shapes.size]
+            VisualCue(
+                shape = id, x = point.first, y = point.second, size = point.third,
+                rotation = ((index * 19 + n * 31) % 55 - 27).toFloat(),
+                opacity = if (n == 0) 0.96f else 0.64f,
+                color = if (n % 2 == 0) accent else null,
+                motion = motions.getOrNull((index + n) % motions.size),
+            )
+        }
     }
 
     /** Picks a simple visual motif from the meaning of the narration before falling back to the rotating shape pool. */
