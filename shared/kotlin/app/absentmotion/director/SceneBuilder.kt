@@ -251,13 +251,13 @@ object SceneBuilder {
         ))
     }
 
-    private fun text(label: String, begin: Int, end: Int, x: Float, y: Float, content: String, size: Float, wrap: Float, color: Int, font: String): Layer =
+    private fun text(label: String, begin: Int, end: Int, x: Float, y: Float, content: String, size: Float, wrap: Float, color: Int, font: String, align: String = "center"): Layer =
         Layer(XmlNode(
             "text",
             linkedMapOf(
                 "id" to "${Layer.newId()}", "label" to label, "startTime" to "$begin", "endTime" to "$end",
                 "fillType" to "color", "mediaFillMode" to "fill", "size" to formatFloats(floatArrayOf(size)),
-                "font" to font, "wrapWidth" to "${wrap.toInt()}", "align" to "center", "textMetrics" to "pixel",
+                "font" to font, "wrapWidth" to "${wrap.toInt()}", "align" to align, "textMetrics" to "pixel",
             ),
         )).withTransform("location", x, y, 0f).withFill("color", color).withContent(content)
 }
