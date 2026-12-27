@@ -67,6 +67,29 @@ class DirectorTest {
         assertEquals(StoryboardJson.MAX_MS, board.scenes[1].durationMs)
     }
 
+    @Test fun jsonParsesCreativeShotLayoutsAndSanitizesVisualCues() {
+        val raw = """{"title":"Creative","scenes":[{
+            "text":"A new idea","narration":"A visual explanation",
+            "layout":"diagram","durationSec":4,
+            "visuals":[
+                {"shape":".star","x":0.22,"y":0.34,"size":0.3,"rotation":22,"opacity":0.8,"color":"#FF8800","motion":"pop"},
+                {"shape":".unknown","x":0.5,"y":0.5,"size":0.2},
+                {"shape":".circle","x":8,"y":-4,"size":4,"opacity":4}
+            ]
+        }]}"""
+        val shot = StoryboardJson.parse(raw, catalog).scenes.single()
+        assertEquals("diagram", shot.layout)
+        assertEquals(2, shot.visuals.size)
+        assertEquals(".star", shot.visuals[0].shape)
+        assertEquals(0.22f, shot.visuals[0].x)
+        assertEquals(0.8f, shot.visuals[0].opacity)
+        assertEquals("pop", shot.visuals[0].motion)
+        assertEquals(0.96f, shot.visuals[1].x)
+        assertEquals(0.04f, shot.visuals[1].y)
+        assertEquals(0.72f, shot.visuals[1].size)
+        assertEquals(1f, shot.visuals[1].opacity)
+    }
+
     @Test fun jsonRefusesGarbage() {
         assertTrue(runCatching { StoryboardJson.parse("no json here", catalog) }.isFailure)
         assertTrue(runCatching { StoryboardJson.parse("{\"scenes\":[]}", catalog) }.isFailure)
