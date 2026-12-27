@@ -203,7 +203,7 @@ object SceneBuilder {
     private data class NormalizedBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
     /** Moves any AI graphic that collides with the headline into a composition-specific safe zone. */
-    private fun protectHeadlineArea(cues: List<VisualCue>, layout: String): List<VisualCue> {
+    internal fun protectHeadlineArea(cues: List<VisualCue>, layout: String): List<VisualCue> {
         val box = when (layout) {
             "split" -> NormalizedBox(0.50f, 0.36f, 0.97f, 0.66f)
             "radial" -> NormalizedBox(0.07f, 0.73f, 0.93f, 0.96f)
