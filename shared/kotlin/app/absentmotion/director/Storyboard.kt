@@ -85,7 +85,7 @@ object StoryboardJson {
             val palette = Palettes.all[i % Palettes.all.size]
             val visuals = ArrayList<VisualCue>()
             val rawVisuals = item.optJSONArray("visuals") ?: JSONArray()
-            for (j in 0 until minOf(rawVisuals.length(), 10)) {
+            for (j in 0 until minOf(rawVisuals.length(), 7)) {
                 val cue = rawVisuals.optJSONObject(j) ?: continue
                 val shape = cue.optString("shape").takeIf { it in catalog.shapes } ?: continue
                 fun number(name: String, fallback: Double) = cue.optDouble(name, fallback).takeIf { it.isFinite() }?.toFloat() ?: fallback.toFloat()
@@ -93,7 +93,7 @@ object StoryboardJson {
                     shape = shape,
                     x = number("x", 0.5).coerceIn(0.04f, 0.96f),
                     y = number("y", 0.5).coerceIn(0.04f, 0.96f),
-                    size = number("size", 0.16).coerceIn(0.025f, 0.72f),
+                    size = number("size", 0.16).coerceIn(0.025f, 0.48f),
                     rotation = number("rotation", 0.0).coerceIn(-180f, 180f),
                     opacity = number("opacity", 0.95).coerceIn(0.08f, 1f),
                     color = color(cue.optString("color")),
