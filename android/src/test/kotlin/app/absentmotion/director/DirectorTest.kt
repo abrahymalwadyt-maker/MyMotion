@@ -86,8 +86,28 @@ class DirectorTest {
         assertEquals("pop", shot.visuals[0].motion)
         assertEquals(0.96f, shot.visuals[1].x)
         assertEquals(0.04f, shot.visuals[1].y)
-        assertEquals(0.72f, shot.visuals[1].size)
+        assertEquals(0.48f, shot.visuals[1].size)
         assertEquals(1f, shot.visuals[1].opacity)
+    }
+
+    @Test fun headlineSafeAreaMovesConflictingGraphicsOutOfTheTextZone() {
+        val cues = listOf(
+            VisualCue(".star", x = 0.5f, y = 0.53f, size = 0.42f, opacity = 1f),
+            VisualCue(".circle", x = 0.2f, y = 0.82f, size = 0.2f, opacity = 1f),
+        )
+        val safe = SceneBuilder.protectHeadlineArea(cues, "quote")
+        assertEquals(0.18f, safe[0].y)
+        assertEquals(0.30f, safe[0].size)
+        assertEquals(0.82f, safe[1].y)
+    }
+
+    @Test fun directorPromptRequiresFullCatalogAndReadableCompositions() {
+        val prompt = ExternalDirector.system(catalog)
+        assertTrue("complete inventory" in prompt)
+        assertTrue("ALL listed shapes, motions and effects" in prompt)
+        assertTrue("Choose effects deliberately by their category" in prompt)
+        assertTrue("no shape may cover the headline" in prompt)
+        assertTrue("one coherent film-grade palette" in prompt)
     }
 
     @Test fun jsonRefusesGarbage() {
