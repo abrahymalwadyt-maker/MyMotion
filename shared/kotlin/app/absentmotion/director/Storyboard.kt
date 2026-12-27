@@ -40,7 +40,7 @@ class DirectorCatalog(val shapes: List<String>, val motions: List<String>, val e
     fun abilities(): String = buildString {
         append("Shapes: ").append(shapes.joinToString(", ")).append('\n')
         append("Motions: ").append(motions.joinToString(", ")).append('\n')
-        append("Effects by category:\n')
+        append("Effects by category:\n")
         effects.groupBy { it.second.ifEmpty { "other" } }.toSortedMap().forEach { (category, list) ->
             append("- ").append(category).append(": ").append(list.joinToString(", ") { it.first }).append('\n')
         }
