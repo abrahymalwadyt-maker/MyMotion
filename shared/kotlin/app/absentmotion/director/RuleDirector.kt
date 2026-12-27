@@ -77,7 +77,7 @@ object RuleDirector {
             else -> listOf(Triple(0.50f, 0.38f, 0.30f), Triple(0.22f, 0.24f, 0.10f), Triple(0.78f, 0.26f, 0.12f))
         }
         return points.mapIndexed { n, point ->
-            val id = if (n == 0 && hero != null && hero in shapes) hero!! else shapes[(index + n + Math.floorMod(seed, shapes.size)) % shapes.size]
+            val id = if (n == 0 && hero != null && hero in shapes) hero else shapes[(index + n + Math.floorMod(seed, shapes.size)) % shapes.size]
             VisualCue(
                 shape = id, x = point.first, y = point.second, size = point.third,
                 rotation = ((index * 19 + n * 31) % 55 - 27).toFloat(),
