@@ -83,7 +83,7 @@ object RuleDirector {
                 rotation = ((index * 19 + n * 31) % 55 - 27).toFloat(),
                 opacity = if (n == 0) 0.96f else 0.64f,
                 color = if (n % 2 == 0) accent else null,
-                motion = motions.takeIf { it.isNotEmpty() }?.getOrNull((index + n) % it.size),
+                motion = if (motions.isEmpty()) null else motions[(index + n) % motions.size],
             )
         }
     }
