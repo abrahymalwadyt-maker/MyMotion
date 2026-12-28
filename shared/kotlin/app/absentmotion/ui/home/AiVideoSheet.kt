@@ -460,7 +460,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 if (job != null) {
                     Spacer(Modifier.height(8.dp))
                     if (progress >= 0f) {
-                        LinearProgressIndicator(progress = progress.coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth(), color = Am.Navy)
+                        LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Am.Navy)
                         Text("${(progress * 100).toInt()}%  •  $progressLabel", color = Am.Navy, fontSize = 13.sp)
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Am.Navy)
