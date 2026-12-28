@@ -30,7 +30,7 @@ internal object AiVideoTemplateUpdates {
             if (url.rawUserInfo != null || url.rawFragment != null || url.query != null || (url.port != -1 && url.port != 443)) return false
             val path = url.rawPath.orEmpty()
             return path.startsWith("/abrahymalwadyt-maker/MyMotion/feature/creative-ai-video-director/remote-updates/") &&
-                path.split('/').none { it == "." || it == ".." } && '\\\\' !in path
+                path.split('/').none { it == "." || it == ".." } && '\\' !in path
         }
     }
 
