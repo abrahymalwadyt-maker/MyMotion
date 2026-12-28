@@ -36,7 +36,7 @@ class AiVideoTemplateStore(context: Context) {
             .sortedBy { it.name.lowercase() }
     }
 
-    fun import(input: InputStream): AiVideoTemplate {
+    fun importTemplate(input: InputStream): AiVideoTemplate {
         val raw = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
         val template = parse(raw)
         root.mkdirs()
