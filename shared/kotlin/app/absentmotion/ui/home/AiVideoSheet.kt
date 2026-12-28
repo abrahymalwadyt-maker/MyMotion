@@ -51,6 +51,8 @@ import androidx.compose.ui.window.Dialog
 import app.absentmotion.R
 import app.absentmotion.audio.audioDeclaration
 import app.absentmotion.director.DirectorCatalog
+import app.absentmotion.director.AiVideoTemplate
+import app.absentmotion.director.AiVideoTemplateStore
 import app.absentmotion.director.ExternalConfig
 import app.absentmotion.director.ExternalDirector
 import app.absentmotion.director.RuleDirector
@@ -64,6 +66,8 @@ import app.absentmotion.model.MediaDeclaration
 import app.absentmotion.model.XmlNode
 import app.absentmotion.model.ShapeCatalog
 import app.absentmotion.platform.LocalContext
+import app.absentmotion.platform.rememberLauncherForActivityResult
+import app.absentmotion.platform.ActivityResultContracts
 import app.absentmotion.platform.Speech
 import app.absentmotion.platform.sheetDialogProperties
 import app.absentmotion.ui.editor.SpeechVoice
@@ -273,6 +277,24 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     val voices by produceState<List<SpeechVoice>?>(null) { value = runCatching { speech.voices() }.getOrDefault(emptyList()) }
 
     var idea by remember { mutableStateOf("") }
+    val templateStore = remember { AiVideoTemplateStore(context) }
+    var templates by remember { mutableStateOf(listOf(AiVideoTemplateStore.blueGlass()) + templateStore.list()) }
+    var selectedTemplateId by remember { mutableStateOf(prefs.getString("templateId", "blue-glass-ai") ?: "blue-glass-ai") }
+    var lockTemplate by remember { mutableStateOf(prefs.getBoolean("lockTemplate", true)) }
+    var templateMessage by remember { mutableStateOf("") }
+    val selectedTemplate = templates.firstOrNull { it.id == selectedTemplateId } ?: AiVideoTemplateStore.blueGlass()
+    val importTemplate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { templateStore.import(it) }
+                    ?: throw IllegalStateException("تعذر قراءة ملف القالب.")
+            }.onSuccess { imported ->
+                templates = listOf(AiVideoTemplateStore.blueGlass()) + templateStore.list()
+                selectedTemplateId = imported.id
+                templateMessage = "تم استيراد القالب: ${imported.name}"
+            }.onFailure { error -> templateMessage = "تعذر استيراد القالب: ${error.message.orEmpty()}" }
+        }
+    }
     var mode by remember { mutableStateOf(prefs.getString("mode", MODE_BUILTIN)?.takeIf { it != MODE_DEVICE } ?: MODE_BUILTIN) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var model by remember { mutableStateOf(prefs.getString("model", "") ?: "") }
@@ -309,7 +331,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
         if (!AiVideoSecret.write(prefs, ttsKey, "ttsKeyEncrypted", "speech", "ttsKey")) { message = "تعذر حفظ مفتاح الصوت بشكل آمن على هذا الجهاز."; return }
         prefs.edit().putString("mode", mode).putString("endpoint", endpoint).putString("model", model)
             .putString("ttsMode", ttsMode).putString("ttsEndpoint", ttsEndpoint).putString("ttsModel", ttsModel).putString("ttsVoice", ttsVoice).putString("ttsInstructions", ttsInstructions)
-            .putBoolean("voice", voiceOn).putBoolean("portrait", portrait).apply()
+            .putBoolean("voice", voiceOn).putBoolean("portrait", portrait)
+            .putString("templateId", selectedTemplate.id).putBoolean("lockTemplate", lockTemplate).apply()
         progress = -1f
         progressLabel = "جارٍ تجهيز الطلب..."
         startedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -321,10 +344,12 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 withContext(Dispatchers.IO) { ShapeCatalog.load(context) }
                 val effects = withContext(Dispatchers.IO) { EffectCatalog.read(context) }
                 val catalog = directorCatalog(effects)
-                val board = withContext(Dispatchers.IO) {
+                val plannedBoard = withContext(Dispatchers.IO) {
                     if (mode == MODE_EXTERNAL) ExternalDirector.plan(text, ExternalConfig(endpoint, key, model), catalog)
                     else RuleDirector.plan(text, catalog)
                 }
+                // The template is applied after the director returns: locked styles cannot be rewritten by the AI.
+                val board = AiVideoTemplateStore.apply(plannedBoard, selectedTemplate, catalog, lockTemplate)
                 progress = 0.20f
                 progressLabel = "اكتمل تخطيط المشاهد"
                 val audio = ArrayList<MediaDeclaration?>()
@@ -417,6 +442,20 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                         textStyle = TextStyle(color = Am.Navy, fontSize = 16.sp).withUiFont(), cursorBrush = SolidColor(Am.Navy),
                     )
                 }
+                Spacer(Modifier.height(14.dp))
+                Text("القوالب الجاهزة", color = Am.Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                templates.forEach { template ->
+                    Choice(template.name, selectedTemplateId == template.id, true) {
+                        selectedTemplateId = template.id
+                        templateMessage = template.description
+                    }
+                }
+                Choice("استيراد قالب (.mmt / JSON)", false, true) {
+                    importTemplate.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                }
+                Choice("مطابقة تصميم القالب كما هو", lockTemplate, true) { lockTemplate = !lockTemplate }
+                Note("عند تفعيل المطابقة، يثبت القالب الألوان والتخطيطات والحركات والمدد، بينما يغيّر الذكاء الاصطناعي النص والتعليق الصوتي فقط.")
+                if (templateMessage.isNotBlank()) Note(templateMessage)
                 Spacer(Modifier.height(14.dp))
                 Choice(stringResource(R.string.ai_video_mode_builtin), mode == MODE_BUILTIN, true) { mode = MODE_BUILTIN }
                 Choice(stringResource(R.string.ai_video_mode_device), false, false) {}
