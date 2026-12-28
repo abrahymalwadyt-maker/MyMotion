@@ -53,6 +53,7 @@ import app.absentmotion.audio.audioDeclaration
 import app.absentmotion.director.DirectorCatalog
 import app.absentmotion.director.AiVideoTemplate
 import app.absentmotion.director.AiVideoTemplateStore
+import app.absentmotion.director.AiVideoTemplateUpdates
 import app.absentmotion.director.ExternalConfig
 import app.absentmotion.director.ExternalDirector
 import app.absentmotion.director.RuleDirector
@@ -278,10 +279,29 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
 
     var idea by remember { mutableStateOf("") }
     val templateStore = remember { AiVideoTemplateStore(context) }
-    var templates by remember { mutableStateOf(listOf(AiVideoTemplateStore.blueGlass()) + templateStore.list()) }
+    fun loadTemplates(): List<AiVideoTemplate> {
+        val downloaded = templateStore.list()
+        return downloaded + listOf(AiVideoTemplateStore.blueGlass()).filterNot { builtin -> downloaded.any { it.id == builtin.id } }
+    }
+    var templates by remember { mutableStateOf(loadTemplates()) }
     var selectedTemplateId by remember { mutableStateOf(prefs.getString("templateId", "blue-glass-ai") ?: "blue-glass-ai") }
     var lockTemplate by remember { mutableStateOf(prefs.getBoolean("lockTemplate", true)) }
     var templateMessage by remember { mutableStateOf("") }
+    var syncingTemplates by remember { mutableStateOf(false) }
+    fun syncTemplates(force: Boolean) {
+        if (syncingTemplates) return
+        syncingTemplates = true
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { AiVideoTemplateUpdates.sync(context, force) } }
+            templates = loadTemplates()
+            templateMessage = result.fold(
+                onSuccess = { count -> if (count > 0) "تم تنزيل أو تحديث $count من القوالب." else "القوالب محدثة؛ لا توجد تغييرات جديدة." },
+                onFailure = { error -> "تعذر فحص تحديثات القوالب: ${error.message.orEmpty().take(140)}" },
+            )
+            syncingTemplates = false
+        }
+    }
+    LaunchedEffect(Unit) { syncTemplates(force = false) }
     val selectedTemplate = templates.firstOrNull { it.id == selectedTemplateId } ?: AiVideoTemplateStore.blueGlass()
     val importTemplate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -289,7 +309,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 context.contentResolver.openInputStream(uri)?.use { templateStore.importTemplate(it) }
                     ?: throw IllegalStateException("تعذر قراءة ملف القالب.")
             }.onSuccess { imported ->
-                templates = listOf(AiVideoTemplateStore.blueGlass()) + templateStore.list()
+                templates = loadTemplates()
                 selectedTemplateId = imported.id
                 templateMessage = "تم استيراد القالب: ${imported.name}"
             }.onFailure { error -> templateMessage = "تعذر استيراد القالب: ${error.message.orEmpty()}" }
@@ -444,6 +464,9 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("القوالب الجاهزة", color = Am.Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Choice(if (syncingTemplates) "جارٍ فحص تحديثات القوالب..." else "مزامنة القوالب من الإنترنت", false, !syncingTemplates) {
+                    syncTemplates(force = true)
+                }
                 templates.forEach { template ->
                     Choice(template.name, selectedTemplateId == template.id, true) {
                         selectedTemplateId = template.id
