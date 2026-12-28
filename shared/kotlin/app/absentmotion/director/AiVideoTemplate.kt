@@ -36,6 +36,28 @@ class AiVideoTemplateStore(context: Context) {
             .sortedBy { it.name.lowercase() }
     }
 
+    /** Installs a trusted remote template by stable id, replacing its previous version safely. */
+    fun installRemote(raw: String, expectedId: String): AiVideoTemplate {
+        require(raw.length <= 512_000) { "حجم ملف القالب أكبر من الحد المسموح." }
+        val template = parse(raw)
+        require(template.id == expectedId) { "معرّف القالب لا يطابق الفهرس." }
+        root.mkdirs()
+        val safeId = expectedId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(48)
+        require(safeId == expectedId && safeId.isNotBlank()) { "معرّف قالب غير صالح." }
+        val target = File(root, "$safeId.mmt")
+        val temporary = File(root, "$safeId.mmt.download")
+        temporary.writeText(raw, Charsets.UTF_8)
+        if (target.exists() && !target.delete()) {
+            temporary.delete()
+            throw IllegalStateException("تعذر استبدال نسخة القالب السابقة.")
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.delete()
+            throw IllegalStateException("تعذر حفظ القالب المحدّث.")
+        }
+        return template
+    }
+
     fun importTemplate(input: InputStream): AiVideoTemplate {
         val raw = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
         val template = parse(raw)
