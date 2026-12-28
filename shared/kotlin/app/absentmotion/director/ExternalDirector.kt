@@ -15,7 +15,7 @@ class CleartextAddressException : IllegalArgumentException("Use an https address
 
 object ExternalDirector {
     private const val CONNECT_MS = 20_000
-    private const val READ_MS = 180_000
+    private const val READ_MS = 600_000
     private const val MAX_BYTES = 2_000_000
 
     /** Turns what the person typed into the chat address, and refuses plain http on the open internet. */
