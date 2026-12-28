@@ -25,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import android.security.keystore.KeyGenParameterSpec
@@ -283,7 +286,18 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     var voiceOn by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
     var portrait by remember { mutableStateOf(prefs.getBoolean("portrait", false)) }
     var message by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf(-1f) }
+    var progressLabel by remember { mutableStateOf("") }
+    var startedAtMs by remember { mutableStateOf(0L) }
+    var elapsedSeconds by remember { mutableStateOf(0L) }
     var job by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(job) {
+        while (job?.isActive == true) {
+            elapsedSeconds = ((android.os.SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L) / 1000L)
+            delay(1000)
+        }
+    }
 
     fun close() { job?.cancel(); onClose() }
 
@@ -296,9 +310,14 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
         prefs.edit().putString("mode", mode).putString("endpoint", endpoint).putString("model", model)
             .putString("ttsMode", ttsMode).putString("ttsEndpoint", ttsEndpoint).putString("ttsModel", ttsModel).putString("ttsVoice", ttsVoice).putString("ttsInstructions", ttsInstructions)
             .putBoolean("voice", voiceOn).putBoolean("portrait", portrait).apply()
+        progress = -1f
+        progressLabel = "جارٍ تجهيز الطلب..."
+        startedAtMs = android.os.SystemClock.elapsedRealtime()
+        elapsedSeconds = 0L
         job = scope.launch {
             try {
                 message = context.getString(R.string.ai_video_working)
+                progressLabel = "جارٍ تحليل الفكرة وتخطيط المشاهد..."
                 withContext(Dispatchers.IO) { ShapeCatalog.load(context) }
                 val effects = withContext(Dispatchers.IO) { EffectCatalog.read(context) }
                 val catalog = directorCatalog(effects)
@@ -306,6 +325,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                     if (mode == MODE_EXTERNAL) ExternalDirector.plan(text, ExternalConfig(endpoint, key, model), catalog)
                     else RuleDirector.plan(text, catalog)
                 }
+                progress = 0.20f
+                progressLabel = "اكتمل تخطيط المشاهد"
                 val audio = ArrayList<MediaDeclaration?>()
                 if (voiceOn) {
                     var reason: String? = null
@@ -321,6 +342,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                                 if (reason == null) reason = e.message ?: e.javaClass.simpleName
                                 null
                             }
+                            progress = 0.20f + 0.65f * (i + 1) / board.scenes.size.coerceAtLeast(1)
+                            progressLabel = "تجهيز التعليق الصوتي: ${i + 1} من ${board.scenes.size}"
                         }
                     } else {
                         val available = voices ?: runCatching { speech.voices() }.getOrDefault(emptyList())
@@ -339,6 +362,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                                 if (reason == null) reason = e.message ?: e.javaClass.simpleName
                                 null
                             }
+                            progress = 0.20f + 0.65f * (i + 1) / board.scenes.size.coerceAtLeast(1)
+                            progressLabel = "تسجيل التعليق الصوتي: ${i + 1} من ${board.scenes.size}"
                         }
                     }
                     if (audio.none { it != null }) {
@@ -346,6 +371,8 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                         return@launch
                     }
                 }
+                progress = 0.90f
+                progressLabel = "جارٍ تركيب الفيديو والعناصر..."
                 message = context.getString(R.string.ai_video_building)
                 val options = if (portrait) SceneBuilder.Options(1080, 1920, 30) else SceneBuilder.Options(1920, 1080, 30)
                 val project = SceneBuilder.build(
@@ -353,7 +380,11 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                     shape = { id -> ShapeCatalog.byId(id)?.let { ShapeSpec(it.id, it.fillType, it.children) } },
                     effect = { id, length -> effects.find(id)?.instance(null, length) },
                 )
+                progress = 0.98f
+                progressLabel = "جارٍ حفظ المشروع..."
                 val id = withContext(Dispatchers.IO) { store.create(project) }
+                progress = 1f
+                progressLabel = "اكتمل إنشاء الفيديو"
                 onCreated(id)
             } catch (e: CancellationException) {
                 message = ""
@@ -426,7 +457,28 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 }
                 if (voiceOn && voices != null && voices.orEmpty().isEmpty()) Note(stringResource(R.string.ai_video_voice_none))
                 Spacer(Modifier.height(14.dp))
-                if (message.isNotEmpty()) {
+                if (job != null) {
+                    Spacer(Modifier.height(8.dp))
+                    if (progress >= 0f) {
+                        LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Am.Navy)
+                        Text("${(progress * 100).toInt()}%  •  $progressLabel", color = Am.Navy, fontSize = 13.sp)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Am.Navy)
+                        Text(progressLabel, color = Am.Navy, fontSize = 13.sp)
+                    }
+                    val mins = elapsedSeconds / 60
+                    val secs = elapsedSeconds % 60
+                    Text("الوقت المنقضي: ${mins}:${secs.toString().padStart(2, '0')}", color = Am.Navy.copy(alpha = 0.75f), fontSize = 12.sp)
+                    if (progress > 0.20f && progress < 1f) {
+                        val remaining = (elapsedSeconds * (1f - progress) / progress).toLong().coerceAtLeast(0L)
+                        val rm = remaining / 60
+                        val rs = remaining % 60
+                        Text("الوقت المتبقي التقريبي: ${rm}:${rs.toString().padStart(2, '0')}", color = Am.Navy.copy(alpha = 0.75f), fontSize = 12.sp)
+                    } else if (progress < 0f) {
+                        Text("يتم انتظار استجابة خدمة الذكاء الاصطناعي؛ لا يمكن تحديد نسبة دقيقة لهذه المرحلة.", color = Am.Navy.copy(alpha = 0.65f), fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                } else if (message.isNotEmpty()) {
                     Text(message, color = Am.Navy, fontSize = 14.sp)
                     Spacer(Modifier.height(10.dp))
                 }
