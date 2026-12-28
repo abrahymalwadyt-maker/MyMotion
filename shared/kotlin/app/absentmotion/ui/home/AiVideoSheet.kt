@@ -286,7 +286,7 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
     val importTemplate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.use { templateStore.import(it) }
+                context.contentResolver.openInputStream(uri)?.use { templateStore.importTemplate(it) }
                     ?: throw IllegalStateException("تعذر قراءة ملف القالب.")
             }.onSuccess { imported ->
                 templates = listOf(AiVideoTemplateStore.blueGlass()) + templateStore.list()
