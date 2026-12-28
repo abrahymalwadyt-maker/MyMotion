@@ -32,7 +32,7 @@ class AiVideoTemplateStore(context: Context) {
     fun list(): List<AiVideoTemplate> {
         root.mkdirs()
         return root.listFiles { file -> file.isFile && file.extension.equals("mmt", true) }
-            .orEmpty().mapNotNull { file -> runCatching { parse(file.readText()) }.getOrNull() }
+            .orEmpty().mapNotNull { file -> runCatching { parse(file.readText()).copy(id = file.nameWithoutExtension) }.getOrNull() }
             .sortedBy { it.name.lowercase() }
     }
 
