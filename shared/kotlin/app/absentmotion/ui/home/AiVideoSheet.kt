@@ -121,7 +121,7 @@ private object ExternalSpeech {
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 20_000
-            connection.readTimeout = 600_000
+            connection.readTimeout = 36_000_000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             connection.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
