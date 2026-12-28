@@ -6,12 +6,20 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.net.SocketTimeoutException
+import java.net.ConnectException
 
 /** An AI service the person chose: any server that speaks the OpenAI chat format (online, or on their own computer). */
 class ExternalConfig(val endpoint: String, val apiKey: String, val model: String)
 
 /** Thrown when the address would send the key and the idea over the open internet without encryption. */
 class CleartextAddressException : IllegalArgumentException("Use an https address, or an address on your own network.")
+
+/** HTTP failure with a status code, so transient server failures can be retried safely. */
+class AiServiceHttpException(val statusCode: Int, message: String) : IOException(message)
 
 object ExternalDirector {
     private const val CONNECT_MS = 20_000
@@ -120,6 +128,38 @@ ${catalog.abilities()}""".trim()
         return out.toByteArray()
     }
 
+    /**
+     * Retries only transient transport/server failures. Each attempt is the same read-only
+     * storyboard-planning request; project creation and audio generation happen only after
+     * this method returns, so a retry cannot create duplicate projects or charge for rendering.
+     * Call from a coroutine. Network I/O stays on Dispatchers.IO and delays remain cancellable.
+     */
+    suspend fun planWithRetry(
+        idea: String,
+        config: ExternalConfig,
+        catalog: DirectorCatalog,
+        onRetry: (attempt: Int, waitMs: Long) -> Unit = { _, _ -> },
+    ): Storyboard {
+        val waits = longArrayOf(1_000L, 2_000L, 4_000L)
+        var retry = 0
+        while (true) {
+            try {
+                return withContext(Dispatchers.IO) { plan(idea, config, catalog) }
+            } catch (error: IOException) {
+                val retryable = when (error) {
+                    is AiServiceHttpException -> error.statusCode in setOf(408, 500, 502, 503, 504)
+                    is SocketTimeoutException, is ConnectException -> true
+                    else -> false
+                }
+                if (!retryable || retry >= waits.size) throw error
+                val waitMs = waits[retry]
+                retry++
+                onRetry(retry, waitMs)
+                delay(waitMs)
+            }
+        }
+    }
+
     /** Blocking: call it off the main thread. */
     fun plan(idea: String, config: ExternalConfig, catalog: DirectorCatalog): Storyboard {
         require(idea.isNotBlank()) { "Write the idea or the script first." }
@@ -143,7 +183,7 @@ ${catalog.abilities()}""".trim()
                     429 -> " Too many requests, or the quota is used up."
                     else -> ""
                 }
-                throw IOException("The AI service answered $code.$hint ${text.take(200)}".trim())
+                throw AiServiceHttpException(code, "The AI service answered $code.$hint ${text.take(200)}".trim())
             }
             return StoryboardJson.parse(content(text), catalog)
         } finally {
