@@ -1,0 +1,11 @@
+{
+  "format": "mymotion-remote-content",
+  "version": 1,
+  "feedVersion": "2026.12.28.3",
+  "templates": [
+    {
+      "id": "blue-glass-ai",
+      "file": "Blue-Glass-AI.mmt"
+    }
+  ]
+}

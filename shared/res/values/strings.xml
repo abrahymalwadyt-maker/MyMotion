@@ -3610,7 +3610,7 @@
     <string name="ai_video_title">AI video</string>
     <string name="ai_video_idea_hint">Write your idea or the full script…</string>
     <string name="ai_video_mode_builtin">Built-in director</string>
-    <string name="ai_video_mode_builtin_note">Works without internet on any phone.</string>
+    <string name="ai_video_mode_builtin_note">Works offline with a limited rule-based director. For advanced, shot-by-shot creative direction, choose AI link and configure your model.</string>
     <string name="ai_video_mode_device">AI on this phone</string>
     <string name="ai_video_mode_device_note">AI on this phone needs a powerful phone and a one-time model download. It is not available in this version yet.</string>
     <string name="ai_video_mode_external">AI link</string>

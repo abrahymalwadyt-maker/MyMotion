@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
 
 class DirectorTest {
     private val catalog = DirectorCatalog(
@@ -67,6 +68,49 @@ class DirectorTest {
         assertEquals(StoryboardJson.MAX_MS, board.scenes[1].durationMs)
     }
 
+    @Test fun jsonParsesCreativeShotLayoutsAndSanitizesVisualCues() {
+        val raw = """{"title":"Creative","scenes":[{
+            "text":"A new idea","narration":"A visual explanation",
+            "layout":"diagram","durationSec":4,
+            "visuals":[
+                {"shape":".star","x":0.22,"y":0.34,"size":0.3,"rotation":22,"opacity":0.8,"color":"#FF8800","motion":"pop"},
+                {"shape":".unknown","x":0.5,"y":0.5,"size":0.2},
+                {"shape":".circle","x":8,"y":-4,"size":4,"opacity":4}
+            ]
+        }]}"""
+        val shot = StoryboardJson.parse(raw, catalog).scenes.single()
+        assertEquals("diagram", shot.layout)
+        assertEquals(2, shot.visuals.size)
+        assertEquals(".star", shot.visuals[0].shape)
+        assertEquals(0.22f, shot.visuals[0].x)
+        assertEquals(0.8f, shot.visuals[0].opacity)
+        assertEquals("pop", shot.visuals[0].motion)
+        assertEquals(0.96f, shot.visuals[1].x)
+        assertEquals(0.04f, shot.visuals[1].y)
+        assertEquals(0.48f, shot.visuals[1].size)
+        assertEquals(1f, shot.visuals[1].opacity)
+    }
+
+    @Test fun headlineSafeAreaMovesConflictingGraphicsOutOfTheTextZone() {
+        val cues = listOf(
+            VisualCue(".star", x = 0.5f, y = 0.53f, size = 0.42f, opacity = 1f),
+            VisualCue(".circle", x = 0.2f, y = 0.82f, size = 0.2f, opacity = 1f),
+        )
+        val safe = SceneBuilder.protectHeadlineArea(cues, "quote")
+        assertEquals(0.18f, safe[0].y)
+        assertEquals(0.30f, safe[0].size)
+        assertEquals(0.82f, safe[1].y)
+    }
+
+    @Test fun directorPromptRequiresFullCatalogAndReadableCompositions() {
+        val prompt = ExternalDirector.system(catalog)
+        assertTrue("complete inventory" in prompt)
+        assertTrue("ALL listed shapes, motions and effects" in prompt)
+        assertTrue("Choose effects deliberately by their category" in prompt)
+        assertTrue("no shape may cover the headline" in prompt)
+        assertTrue("one coherent film-grade palette" in prompt)
+    }
+
     @Test fun jsonRefusesGarbage() {
         assertTrue(runCatching { StoryboardJson.parse("no json here", catalog) }.isFailure)
         assertTrue(runCatching { StoryboardJson.parse("{\"scenes\":[]}", catalog) }.isFailure)
@@ -116,4 +160,38 @@ class DirectorTest {
             assertFalse("sk-SECRET" in error.message.orEmpty())
         } finally { server.stop(0) }
     }
+    @Test fun transient503IsRetriedAndEventuallyReturnsTheStoryboard() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var attempts = 0
+        server.createContext("/v1/flaky/chat/completions") { ex ->
+            attempts++
+            if (attempts == 1) {
+                val body = """{"error":{"code":503,"message":"Deadline expired before operation could complete.","status":"UNAVAILABLE"}}""".toByteArray()
+                ex.sendResponseHeaders(503, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            } else {
+                val reply = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", answer)))).toString().toByteArray()
+                ex.sendResponseHeaders(200, reply.size.toLong())
+                ex.responseBody.use { it.write(reply) }
+            }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            var retryNotified = false
+            val board = ExternalDirector.planWithRetry(
+                "an idea",
+                ExternalConfig("http://127.0.0.1:$port/v1/flaky", "", "m1"),
+                catalog,
+            ) { attempt, waitMs ->
+                retryNotified = attempt == 1 && waitMs == 1_000L
+            }
+            assertEquals(2, attempts)
+            assertTrue(retryNotified)
+            assertEquals(2, board.scenes.size)
+        } finally {
+            server.stop(0)
+        }
+    }
+
 }

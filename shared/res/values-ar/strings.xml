@@ -3754,7 +3754,7 @@
     <string name="ai_video_title">فيديو بالذكاء الاصطناعي</string>
     <string name="ai_video_idea_hint">اكتب فكرتك أو النص كاملاً…</string>
     <string name="ai_video_mode_builtin">المخرج المدمج</string>
-    <string name="ai_video_mode_builtin_note">يعمل بدون إنترنت على أي هاتف.</string>
+    <string name="ai_video_mode_builtin_note">يعمل دون إنترنت، لكنه يعتمد على قواعد محلية محدودة. للإخراج الإبداعي المتقدم لكل لقطة اختر وضع رابط الذكاء الاصطناعي وأدخل إعدادات نموذجك.</string>
     <string name="ai_video_mode_device">ذكاء اصطناعي على هذا الهاتف</string>
     <string name="ai_video_mode_device_note">يحتاج هاتفاً قوياً وتحميل نموذج مرة واحدة. غير متاح في هذا الإصدار بعد.</string>
     <string name="ai_video_mode_external">رابط ذكاء اصطناعي</string>
