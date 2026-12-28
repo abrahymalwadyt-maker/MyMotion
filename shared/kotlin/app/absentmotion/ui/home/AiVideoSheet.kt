@@ -364,9 +364,14 @@ internal fun AiVideoSheet(store: ProjectStore, onClose: () -> Unit, onCreated: (
                 withContext(Dispatchers.IO) { ShapeCatalog.load(context) }
                 val effects = withContext(Dispatchers.IO) { EffectCatalog.read(context) }
                 val catalog = directorCatalog(effects)
-                val plannedBoard = withContext(Dispatchers.IO) {
-                    if (mode == MODE_EXTERNAL) ExternalDirector.plan(text, ExternalConfig(endpoint, key, model), catalog)
-                    else RuleDirector.plan(text, catalog)
+                val plannedBoard = if (mode == MODE_EXTERNAL) {
+                    ExternalDirector.planWithRetry(text, ExternalConfig(endpoint, key, model), catalog) { attempt, waitMs ->
+                        val seconds = (waitMs / 1000L).coerceAtLeast(1L)
+                        progressLabel = "تعذّر الاتصال مؤقتاً؛ إعادة المحاولة $attempt بعد $seconds ثوانٍ..."
+                        message = "لن نعيد بناء الفيديو من البداية؛ يجري إعادة طلب تخطيط المشاهد فقط."
+                    }
+                } else {
+                    withContext(Dispatchers.IO) { RuleDirector.plan(text, catalog) }
                 }
                 // The template is applied after the director returns: locked styles cannot be rewritten by the AI.
                 val board = AiVideoTemplateStore.apply(plannedBoard, selectedTemplate, catalog, lockTemplate)
