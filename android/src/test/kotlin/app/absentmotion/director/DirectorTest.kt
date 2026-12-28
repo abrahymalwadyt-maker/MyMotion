@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
 
 class DirectorTest {
     private val catalog = DirectorCatalog(
@@ -159,4 +160,38 @@ class DirectorTest {
             assertFalse("sk-SECRET" in error.message.orEmpty())
         } finally { server.stop(0) }
     }
+    @Test fun transient503IsRetriedAndEventuallyReturnsTheStoryboard() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var attempts = 0
+        server.createContext("/v1/flaky/chat/completions") { ex ->
+            attempts++
+            if (attempts == 1) {
+                val body = """{"error":{"code":503,"message":"Deadline expired before operation could complete.","status":"UNAVAILABLE"}}""".toByteArray()
+                ex.sendResponseHeaders(503, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            } else {
+                val reply = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", answer)))).toString().toByteArray()
+                ex.sendResponseHeaders(200, reply.size.toLong())
+                ex.responseBody.use { it.write(reply) }
+            }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            var retryNotified = false
+            val board = ExternalDirector.planWithRetry(
+                "an idea",
+                ExternalConfig("http://127.0.0.1:$port/v1/flaky", "", "m1"),
+                catalog,
+            ) { attempt, waitMs ->
+                retryNotified = attempt == 1 && waitMs == 1_000L
+            }
+            assertEquals(2, attempts)
+            assertTrue(retryNotified)
+            assertEquals(2, board.scenes.size)
+        } finally {
+            server.stop(0)
+        }
+    }
+
 }
